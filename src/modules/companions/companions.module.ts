@@ -5,6 +5,8 @@ import { CompanionsService } from './companions.service.js';
 import { DocumentsController } from './documents.controller.js';
 import { DocumentsRepository } from './documents.repository.js';
 import { DocumentsService } from './documents.service.js';
+import { VerificationRepository } from './verification.repository.js';
+import { VerificationService } from './verification.service.js';
 
 @Module({
   controllers: [CompanionsController, DocumentsController],
@@ -13,7 +15,9 @@ import { DocumentsService } from './documents.service.js';
     CompanionsRepository,
     DocumentsService,
     DocumentsRepository,
+    VerificationService,
+    VerificationRepository,
   ],
-  exports: [CompanionsService],
+  exports: [CompanionsService, VerificationService],
 })
 export class CompanionsModule {}
