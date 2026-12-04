@@ -39,9 +39,11 @@ export class MissionsService {
     const consented = new Set<string>();
     for (const s of seniors)
       if (await this.consents.isActive(s, 'WELLBEING')) consented.add(s);
+    const early = (await this.settings.get('checkInEarlyMinutes')) * 60_000;
     return rows.map((m) => ({
       ...this.view(m),
       wellbeingCheck: consented.has(m.seniorId),
+      checkInFrom: new Date(m.scheduledStart.getTime() - early),
     }));
   }
 
