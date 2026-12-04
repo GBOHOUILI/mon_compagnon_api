@@ -1,5 +1,6 @@
-// Usage: pnpm keys:generate — creates an ES256 key pair for local JWTs in .env.
-import { generateKeyPairSync } from 'node:crypto';
+// Usage: pnpm keys:generate — writes local secrets to .env: the ES256 JWT key
+// pair, the column encryption key and the SMS code pepper.
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', {
@@ -10,6 +11,8 @@ const oneLine = (key, type) =>
 const lines = {
   JWT_PRIVATE_KEY: `"${oneLine(privateKey, 'pkcs8')}"`,
   JWT_PUBLIC_KEY: `"${oneLine(publicKey, 'spki')}"`,
+  DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  OTP_PEPPER: randomBytes(32).toString('hex'),
 };
 let env = readFileSync(existsSync('.env') ? '.env' : '.env.example', 'utf8');
 for (const [name, value] of Object.entries(lines)) {
@@ -19,4 +22,4 @@ for (const [name, value] of Object.entries(lines)) {
     : `${env.trimEnd()}\n${name}=${value}\n`;
 }
 writeFileSync('.env', env);
-console.log('JWT keys written to .env');
+console.log('JWT keys and secrets written to .env');

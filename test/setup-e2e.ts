@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', {
   namedCurve: 'P-256',
@@ -14,4 +14,7 @@ Object.assign(process.env, {
     .export({ format: 'pem', type: 'pkcs8' })
     .toString(),
   JWT_PUBLIC_KEY: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+  DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  OTP_PEPPER: randomBytes(32).toString('hex'),
+  SMS_PROVIDER: 'memory',
 });

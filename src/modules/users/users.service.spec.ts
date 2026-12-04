@@ -10,6 +10,9 @@ function fakeRepository() {
     findByEmail: vi.fn(
       async (email: string) => users.find((u) => u.email === email) ?? null,
     ),
+    findByPhone: vi.fn(
+      async (phone: string) => users.find((u) => u.phone === phone) ?? null,
+    ),
     findById: vi.fn(
       async (id: string) => users.find((u) => u.id === id) ?? null,
     ),
@@ -30,6 +33,7 @@ function fakeRepository() {
 }
 
 const input = {
+  phone: '+2290197000000',
   email: ' Nadege.K@Example.com ',
   firstName: 'Nadège',
   lastName: 'K.',
@@ -55,7 +59,11 @@ describe('UsersService', () => {
     const { service } = make();
     await service.create(input);
     await expect(
-      service.create({ ...input, email: 'NADEGE.K@example.com' }),
+      service.create({
+        ...input,
+        phone: '+2290197000001',
+        email: 'NADEGE.K@example.com',
+      }),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 

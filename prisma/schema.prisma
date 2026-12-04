@@ -7,6 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  schemas  = ["identity", "ops"]
 }
 
 enum Role {
@@ -14,27 +15,53 @@ enum Role {
   SENIOR
   COMPANION
   ADMIN
+  SUPER_ADMIN
+
+  @@schema("identity")
+}
+
+enum AdminPermission {
+  OPS
+  FINANCE
+  ADS
+  MODERATION
+  SUPPORT
+
+  @@schema("identity")
 }
 
 enum UserStatus {
   ACTIVE
   SUSPENDED
+
+  @@schema("identity")
 }
 
 model User {
-  id            String         @id @default(uuid()) @db.Uuid
-  email         String         @unique
-  phone         String?
-  firstName     String         @map("first_name")
-  lastName      String         @map("last_name")
-  role          Role
-  status        UserStatus     @default(ACTIVE)
-  passwordHash  String         @map("password_hash")
-  createdAt     DateTime       @default(now()) @map("created_at")
-  updatedAt     DateTime       @updatedAt @map("updated_at")
-  refreshTokens RefreshToken[]
+  id              String         @id @default(uuid()) @db.Uuid
+  email           String?        @unique
+  phone           String         @unique
+  phoneVerifiedAt DateTime?      @map("phone_verified_at")
+  countryCode     String?        @map("country_code")
+  firstName       String         @map("first_name")
+  lastName        String         @map("last_name")
+  role            Role
+  status          UserStatus     @default(ACTIVE)
+  passwordHash    String?        @map("password_hash")
+  totpSecretEnc   Bytes?         @map("totp_secret_enc")
+  totpEnabledAt   DateTime?      @map("totp_enabled_at")
+  totpLastStep    Int?           @map("totp_last_step")
+  // Consecutive wrong TOTP codes; 5 lock the account for 15 minutes.
+  totpFailedCount Int            @default(0) @map("totp_failed_count")
+  totpLockedUntil DateTime?      @map("totp_locked_until")
+  deletedAt       DateTime?      @map("deleted_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  refreshTokens   RefreshToken[]
+  adminGrants     AdminGrant[]
 
   @@map("users")
+  @@schema("identity")
 }
 
 model RefreshToken {
@@ -48,7 +75,52 @@ model RefreshToken {
   revokedAt  DateTime? @map("revoked_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   userAgent  String?   @map("user_agent")
+  // Set once the session passed TOTP; carried over on rotation.
+  mfa        Boolean   @default(false)
 
   @@index([familyId])
   @@map("refresh_tokens")
+  @@schema("identity")
+}
+
+model AdminGrant {
+  id         String          @id @default(uuid()) @db.Uuid
+  userId     String          @map("user_id") @db.Uuid
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission AdminPermission
+  grantedBy  String          @map("granted_by") @db.Uuid
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  @@unique([userId, permission])
+  @@map("admin_grants")
+  @@schema("identity")
+}
+
+model OtpChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  phone      String
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([phone, createdAt])
+  @@map("otp_challenges")
+  @@schema("identity")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  actorId   String?  @map("actor_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  ip        String?
+  metadata  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId])
+  @@map("audit_logs")
+  @@schema("ops")
 }

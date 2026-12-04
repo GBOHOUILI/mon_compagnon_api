@@ -2,10 +2,13 @@ import type { ConfigService } from '@nestjs/config';
 import type { CookieOptions, Response } from 'express';
 import type { Env } from '../../core/config/env.js';
 import type { Session } from './auth.service.js';
+import { MFA_CHALLENGE_TTL_SECONDS } from './tokens/access-token.service.js';
 
 export const ACCESS_COOKIE = 'mc_access';
 export const REFRESH_COOKIE = 'mc_refresh';
 const REFRESH_PATH = '/api/v1/auth';
+export const MFA_COOKIE = 'mc_mfa';
+const MFA_PATH = '/api/v1/auth/mfa';
 
 function base(config: ConfigService<Env, true>): CookieOptions {
   return {
@@ -43,4 +46,23 @@ export function clearSessionCookies(
 ) {
   res.clearCookie(ACCESS_COOKIE, { ...base(config), path: '/' });
   res.clearCookie(REFRESH_COOKIE, { ...base(config), path: REFRESH_PATH });
+}
+
+export function setMfaCookie(
+  res: Response,
+  challenge: string,
+  config: ConfigService<Env, true>,
+) {
+  res.cookie(MFA_COOKIE, challenge, {
+    ...base(config),
+    path: MFA_PATH,
+    maxAge: MFA_CHALLENGE_TTL_SECONDS * 1000,
+  });
+}
+
+export function clearMfaCookie(
+  res: Response,
+  config: ConfigService<Env, true>,
+) {
+  res.clearCookie(MFA_COOKIE, { ...base(config), path: MFA_PATH });
 }
