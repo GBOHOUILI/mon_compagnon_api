@@ -101,4 +101,35 @@ export class VisitsRepository {
       orderBy: { scheduledStart: 'asc' },
     });
   }
+
+  findById(id: string): Promise<Visit | null> {
+    return this.prisma.visit.findUnique({ where: { id } });
+  }
+
+  /**
+   * Late cancellation of a confirmed visit: the fee is recorded (charged by
+   * billing) and the visit's value becomes a credit for the circle. A credit
+   * the visit had used stays consumed: the new credit replaces it.
+   */
+  async cancelLate(
+    id: string,
+    data: {
+      cancelledBy: string;
+      cancelReason: string;
+      lateCancelFeeXof: number;
+      lateCancelCompanionShareXof: number;
+    },
+    credit: { circleId: string; expiresAt: Date } | null,
+  ): Promise<Visit | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.visit.updateMany({
+        where: { id, status: 'CONFIRMED' },
+        data: { ...data, status: 'CANCELLED' },
+      });
+      if (!count) return null;
+      if (credit)
+        await tx.visitCredit.create({ data: { ...credit, sourceVisitId: id } });
+      return tx.visit.findUnique({ where: { id } });
+    });
+  }
 }

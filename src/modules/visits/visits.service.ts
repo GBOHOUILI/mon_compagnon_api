@@ -5,7 +5,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { AuthUser } from '../../core/common/auth/current-user.decorator.js';
 import { CLOCK, type Clock } from '../../core/common/clock.js';
+import type { Visit } from '../../generated/prisma/client.js';
+import { AuditService } from '../audit/audit.service.js';
 import {
   CompanionsService,
   maskPhone,
@@ -14,6 +17,8 @@ import { SubscriptionsService } from '../plans/subscriptions.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { fitsAvailability } from './booking.rules.js';
+import { MissionsRepository } from './missions.repository.js';
+import { MissionsService } from './missions.service.js';
 import type { BookVisitDto, ListVisitsQuery } from './dto/book-visit.dto.js';
 import {
   type VisitWithCompanion,
@@ -53,6 +58,9 @@ export class VisitsService {
     private readonly subscriptions: SubscriptionsService,
     private readonly companions: CompanionsService,
     private readonly settings: SettingsService,
+    private readonly missions: MissionsService,
+    private readonly missionsRepo: MissionsRepository,
+    private readonly audit: AuditService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -104,6 +112,66 @@ export class VisitsService {
       now,
     });
     if (!visit) throw new ConflictException('No visit left this period');
+    return visit;
+  }
+
+  async cancel(visitId: string, user: AuthUser, reason: string) {
+    if (user.role === 'COMPANION') {
+      await this.missions.own(visitId, user.id);
+      return this.cancelled(
+        await this.missionsRepo.cancel(visitId, ['PLANNED', 'CONFIRMED'], {
+          cancelledBy: user.id,
+          cancelReason: reason,
+        }),
+      );
+    }
+    const visit = await this.visits.findById(visitId);
+    if (!visit) throw new NotFoundException('Visit not found');
+    const { circleId } = await this.access
+      .require(visit.seniorId, user.id, { roles: ['HOLDER', 'MEMBER'] })
+      .catch((e: unknown) => {
+        throw e instanceof NotFoundException
+          ? new NotFoundException('Visit not found')
+          : e;
+      });
+    const now = this.now();
+    const lateHours = await this.settings.get('lateCancelHours');
+    const late =
+      visit.status === 'CONFIRMED' &&
+      visit.scheduledStart.getTime() - now.getTime() < lateHours * HOUR;
+    const base = { cancelledBy: user.id, cancelReason: reason };
+    if (!late)
+      return this.cancelled(
+        await this.missionsRepo.cancel(visitId, ['PLANNED', 'CONFIRMED'], base),
+      );
+
+    const creditDays = await this.settings.get('visitCreditDays');
+    const result = await this.visits.cancelLate(
+      visitId,
+      {
+        ...base,
+        lateCancelFeeXof: await this.settings.get('lateCancelFeeXof'),
+        lateCancelCompanionShareXof: await this.settings.get(
+          'lateCancelCompanionShareXof',
+        ),
+      },
+      visit.kind === 'INCLUDED'
+        ? { circleId, expiresAt: new Date(now.getTime() + creditDays * DAY) }
+        : null,
+    );
+    if (result)
+      await this.audit.record({
+        actorId: user.id,
+        action: 'visit.cancelled.late',
+        entity: 'visit',
+        entityId: visitId,
+        metadata: { feeXof: result.lateCancelFeeXof },
+      });
+    return this.cancelled(result);
+  }
+
+  private cancelled(visit: Visit | null): Visit {
+    if (!visit) throw new ConflictException('Visit can no longer be cancelled');
     return visit;
   }
 
