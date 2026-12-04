@@ -5,6 +5,9 @@ const valid = {
   FRONT_ORIGIN: 'http://localhost:3000',
   JWT_PRIVATE_KEY: 'private',
   JWT_PUBLIC_KEY: 'public',
+  DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
+  OTP_PEPPER: 'p'.repeat(32),
+  SMS_PROVIDER: 'console',
 };
 
 describe('validateEnv', () => {
@@ -28,6 +31,27 @@ describe('validateEnv', () => {
   it('refuses an unknown NODE_ENV', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'staging' })).toThrow(
       /NODE_ENV/,
+    );
+  });
+
+  it('refuses an encryption key that is not 32 bytes', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        DATA_ENCRYPTION_KEY: Buffer.alloc(16).toString('base64'),
+      }),
+    ).toThrow(/DATA_ENCRYPTION_KEY/);
+  });
+
+  it('refuses a short OTP pepper', () => {
+    expect(() => validateEnv({ ...valid, OTP_PEPPER: 'short' })).toThrow(
+      /OTP_PEPPER/,
+    );
+  });
+
+  it('refuses a fake SMS provider in production', () => {
+    expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(
+      /SMS_PROVIDER/,
     );
   });
 });

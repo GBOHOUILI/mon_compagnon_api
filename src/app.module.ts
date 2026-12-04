@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { type Env, validateEnv } from './core/config/env.js';
+import { CryptoModule } from './core/crypto/crypto.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -20,6 +21,7 @@ import { UsersModule } from './modules/users/users.module.js';
       }),
     }),
     PrismaModule,
+    CryptoModule,
     HealthModule,
     UsersModule,
     AuthModule,

@@ -119,12 +119,10 @@ describe('auth (e2e)', () => {
       .post('/api/v1/auth/register')
       .send(family)
       .expect(201);
-    await app
-      .get(PrismaService)
-      .user.update({
-        where: { email: family.email },
-        data: { status: 'SUSPENDED' },
-      });
+    await app.get(PrismaService).user.update({
+      where: { email: family.email },
+      data: { status: 'SUSPENDED' },
+    });
     await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: family.email, password: family.password })

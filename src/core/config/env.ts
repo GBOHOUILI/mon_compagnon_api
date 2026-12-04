@@ -6,6 +6,8 @@ import {
   IsString,
   IsUrl,
   Min,
+  MinLength,
+  ValidateBy,
   validateSync,
 } from 'class-validator';
 
@@ -46,6 +48,35 @@ export class Env {
   @IsInt()
   @Min(1)
   REFRESH_TOKEN_TTL_DAYS = 30;
+
+  /** Base64 of 32 random bytes: key of the encrypted columns. */
+  @ValidateBy({
+    name: 'is32BytesBase64',
+    validator: {
+      validate: (v: unknown) =>
+        typeof v === 'string' && Buffer.from(v, 'base64').length === 32,
+      defaultMessage: () => 'must be base64 of 32 bytes',
+    },
+  })
+  DATA_ENCRYPTION_KEY: string;
+
+  /** Secret mixed into SMS code hashes, so a database leak does not reveal codes. */
+  @IsString()
+  @MinLength(32)
+  OTP_PEPPER: string;
+
+  /** No real SMS provider is wired yet: production refuses to start until one is. */
+  @ValidateBy({
+    name: 'isUsableSmsProvider',
+    validator: {
+      validate: (v: unknown, args) =>
+        ['console', 'memory'].includes(v as string) &&
+        (args?.object as Env).NODE_ENV !== 'production',
+      defaultMessage: () =>
+        'must be console or memory, and no fake provider is allowed in production',
+    },
+  })
+  SMS_PROVIDER: 'console' | 'memory';
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {
