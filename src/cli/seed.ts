@@ -4,6 +4,7 @@ import { AppModule } from '../app.module.js';
 import { FieldCipher } from '../core/crypto/field-cipher.js';
 import { PrismaService } from '../core/prisma/prisma.service.js';
 import { Role } from '../generated/prisma/client.js';
+import { ReferralsService } from '../modules/referrals/referrals.service.js';
 import { UsersService } from '../modules/users/users.service.js';
 
 // Demo accounts mirroring the front's mock data. Idempotent.
@@ -138,4 +139,147 @@ if (
   });
 }
 console.log('Seeded care demo data');
+
+// Visits demo: pilot plans (values to revise in the cost rework), an active
+// Standard subscription, one finished visit and one confirmed next week.
+for (const plan of [
+  {
+    code: 'STANDARD_2026',
+    name: 'Standard',
+    priceXof: 22000,
+    visitsIncluded: 4,
+    companionFeeXof: 2500,
+    wellbeingHistory: false,
+  },
+  {
+    code: 'PREMIUM_2026',
+    name: 'Premium',
+    priceXof: 35000,
+    visitsIncluded: 6,
+    companionFeeXof: 2500,
+    wellbeingHistory: true,
+  },
+])
+  await prisma.plan.upsert({
+    where: { code: plan.code },
+    create: plan,
+    update: {},
+  });
+
+const senior = await prisma.seniorProfile.findUniqueOrThrow({
+  where: { userId: adjovi.id },
+  include: { circle: true },
+});
+const companion = await prisma.companionProfile.findUniqueOrThrow({
+  where: { userId: julienne.id },
+});
+const DAY = 86_400_000;
+/** A weekday at 9:00 Bénin time (8:00 UTC), `days` from today. */
+const at9 = (days: number) => {
+  const d = new Date(Date.now() + days * DAY);
+  while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCHours(8, 0, 0, 0);
+  return d;
+};
+if (
+  !(await prisma.subscription.findUnique({ where: { seniorId: senior.id } }))
+) {
+  const standard = await prisma.plan.findUniqueOrThrow({
+    where: { code: 'STANDARD_2026' },
+  });
+  const start = new Date(Date.now() - 10 * DAY);
+  const sub = await prisma.subscription.create({
+    data: {
+      seniorId: senior.id,
+      circleId: senior.circle!.id,
+      planId: standard.id,
+      status: 'ACTIVE',
+      currentPeriodStart: start,
+      currentPeriodEnd: new Date(start.getTime() + 30 * DAY),
+      activatedBy: nadege.id,
+    },
+  });
+  await prisma.consent.create({
+    data: { subjectId: senior.id, type: 'WELLBEING', grantedBy: nadege.id },
+  });
+  const done = at9(-7);
+  const visit = (start: Date) => ({
+    seniorId: senior.id,
+    companionId: companion.id,
+    subscriptionId: sub.id,
+    kind: 'INCLUDED' as const,
+    requestedBy: nadege.id,
+    scheduledStart: start,
+    scheduledEnd: new Date(start.getTime() + 2 * 3_600_000),
+  });
+  await prisma.visit.create({
+    data: {
+      ...visit(done),
+      status: 'DONE',
+      activity: 'Promenade et lecture du journal',
+      checkInAt: done,
+      checkOutAt: new Date(done.getTime() + 2 * 3_600_000),
+      report: {
+        create: {
+          textEnc: cipher.encrypt(
+            'Maman était en forme. Nous avons lu le journal et marché jusqu’au marché. Elle a bien mangé.',
+          ),
+        },
+      },
+      wellbeingCheck: {
+        create: {
+          seniorId: senior.id,
+          appetite: 3,
+          mood: 3,
+          mobility: 2,
+          memory: 3,
+          home: 3,
+          medsStock: 2,
+          noteEnc: cipher.encrypt('Penser à racheter la Metformine.'),
+        },
+      },
+    },
+  });
+  await prisma.visit.create({
+    data: { ...visit(at9(7)), status: 'CONFIRMED', activity: 'Thé et musique' },
+  });
+}
+
+// Referral demo: personal codes, and one inactive program per pair with
+// amounts left at 0 until the cost rework fixes them.
+const referrals = app.get(ReferralsService);
+for (const user of [nadege, adjovi, julienne])
+  await referrals.ensureCode(user.id, user.firstName);
+for (const program of [
+  {
+    code: 'FAMILY_FAMILY_2026',
+    referrerRole: Role.FAMILY,
+    referredRole: Role.FAMILY,
+    rewardKind: 'CREDIT' as const,
+    qualifyRule: 'FIRST_PAID_VISIT' as const,
+  },
+  {
+    code: 'COMPANION_COMPANION_2026',
+    referrerRole: Role.COMPANION,
+    referredRole: Role.COMPANION,
+    rewardKind: 'CASH' as const,
+    qualifyRule: 'COMPANION_VISITS' as const,
+    qualifyCount: 5,
+  },
+  {
+    code: 'AFFILIATE_FAMILY_2026',
+    referrerRole: Role.AFFILIATE,
+    referredRole: Role.FAMILY,
+    rewardKind: 'CASH' as const,
+    qualifyRule: 'FIRST_PAID_VISIT' as const,
+    commissionPercent: 0,
+    commissionMonths: 3,
+  },
+])
+  await prisma.referralProgram.upsert({
+    where: { code: program.code },
+    create: { ...program, monthlyCapPerReferrer: 0, active: false },
+    update: {},
+  });
+console.log('Seeded visits and referral demo data');
 await app.close();
