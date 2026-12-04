@@ -62,6 +62,27 @@ describe('validateEnv', () => {
     );
   });
 
+  it('accepts S3 storage in production with its settings', () => {
+    const s3 = {
+      ...valid,
+      NODE_ENV: 'production',
+      SMS_PROVIDER: 'console',
+      STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'moncompagnon',
+      S3_REGION: 'fr-par',
+      S3_ACCESS_KEY_ID: 'id',
+      S3_SECRET_ACCESS_KEY: 'secret',
+    };
+    expect(() => validateEnv(s3)).toThrow(/SMS_PROVIDER/);
+    expect(() => validateEnv(s3)).not.toThrow(/STORAGE_PROVIDER|S3_/);
+  });
+
+  it('requires the bucket and keys with S3 storage', () => {
+    expect(() => validateEnv({ ...valid, STORAGE_PROVIDER: 's3' })).toThrow(
+      /S3_BUCKET/,
+    );
+  });
+
   it('defaults the storage directory', () => {
     expect(validateEnv(valid).STORAGE_DIR).toBe('./storage');
   });

@@ -1,0 +1,37 @@
+# Test cluster: database and object store run inside the cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - postgres.yaml
+  - s3.yaml
+configMapGenerator:
+  - name: api-config
+    literals:
+      # "production" refuses the console SMS sender: staging stays in development mode.
+      - NODE_ENV=development
+      - FRONT_ORIGIN=https://staging.moncompagnon.bj
+      - SMS_PROVIDER=console
+      - STORAGE_PROVIDER=s3
+      - S3_ENDPOINT=http://s3:8333
+      - S3_REGION=us-east-1
+      - S3_BUCKET=moncompagnon
+      - S3_FORCE_PATH_STYLE=true
+      - S3_CREATE_BUCKET=true
+secretGenerator:
+  # Not in git: copy secrets.example.env to secrets.env and fill it.
+  - name: api-secrets
+    envs: [secrets.env]
+  - name: postgres-secrets
+    envs: [postgres.env]
+replicas:
+  - { name: api, count: 1 }
+  - { name: web, count: 1 }
+patches:
+  - target: { kind: Ingress, name: moncompagnon }
+    patch: |-
+      - { op: replace, path: /spec/tls/0/hosts/0, value: staging.moncompagnon.bj }
+      - { op: replace, path: /spec/rules/0/host, value: staging.moncompagnon.bj }
+      - op: replace
+        path: /metadata/annotations/cert-manager.io~1cluster-issuer
+        value: letsencrypt-staging

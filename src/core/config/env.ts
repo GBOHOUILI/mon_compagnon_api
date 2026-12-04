@@ -8,6 +8,7 @@ import {
   Min,
   MinLength,
   ValidateBy,
+  ValidateIf,
   validateSync,
 } from 'class-validator';
 
@@ -78,21 +79,55 @@ export class Env {
   })
   SMS_PROVIDER: 'console' | 'memory';
 
-  /** Only local disk exists yet: production refuses to start until an object store is wired. */
+  /** Local disk is one machine only: production (several pods) needs s3. */
   @ValidateBy({
     name: 'isUsableStorageProvider',
     validator: {
       validate: (v: unknown, args) =>
-        v === 'local' &&
-        (args?.object as Env | undefined)?.NODE_ENV !== 'production',
+        v === 's3' ||
+        (v === 'local' &&
+          (args?.object as Env | undefined)?.NODE_ENV !== 'production'),
       defaultMessage: () =>
-        'must be local, and local storage is not allowed in production',
+        'must be local or s3, and local storage is not allowed in production',
     },
   })
-  STORAGE_PROVIDER: 'local';
+  STORAGE_PROVIDER: 'local' | 's3';
 
   @IsString()
   STORAGE_DIR = './storage';
+
+  /** Empty for AWS; the provider's URL for Scaleway, OVH, SeaweedFS… */
+  @IsOptional()
+  @IsUrl({ require_tld: false })
+  S3_ENDPOINT?: string;
+
+  @ValidateIf((e: Env) => e.STORAGE_PROVIDER === 's3')
+  @IsString()
+  @MinLength(1)
+  S3_BUCKET?: string;
+
+  @ValidateIf((e: Env) => e.STORAGE_PROVIDER === 's3')
+  @IsString()
+  @MinLength(1)
+  S3_REGION?: string;
+
+  @ValidateIf((e: Env) => e.STORAGE_PROVIDER === 's3')
+  @IsString()
+  @MinLength(1)
+  S3_ACCESS_KEY_ID?: string;
+
+  @ValidateIf((e: Env) => e.STORAGE_PROVIDER === 's3')
+  @IsString()
+  @MinLength(1)
+  S3_SECRET_ACCESS_KEY?: string;
+
+  // Strings, not booleans: implicit conversion turns "false" into true.
+  @IsIn(['true', 'false'])
+  S3_FORCE_PATH_STYLE: 'true' | 'false' = 'false';
+
+  /** Creates the bucket at start-up (in-cluster stores only). */
+  @IsIn(['true', 'false'])
+  S3_CREATE_BUCKET: 'true' | 'false' = 'false';
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {
