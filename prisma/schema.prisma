@@ -7,6 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  schemas  = ["identity", "ops"]
 }
 
 enum Role {
@@ -14,11 +15,15 @@ enum Role {
   SENIOR
   COMPANION
   ADMIN
+
+  @@schema("identity")
 }
 
 enum UserStatus {
   ACTIVE
   SUSPENDED
+
+  @@schema("identity")
 }
 
 model User {
@@ -35,6 +40,7 @@ model User {
   refreshTokens RefreshToken[]
 
   @@map("users")
+  @@schema("identity")
 }
 
 model RefreshToken {
@@ -51,4 +57,5 @@ model RefreshToken {
 
   @@index([familyId])
   @@map("refresh_tokens")
+  @@schema("identity")
 }

@@ -14,13 +14,18 @@ export async function createTestApp(): Promise<INestApplication> {
   return app;
 }
 
-/** Empties every table between tests (order-independent thanks to CASCADE). */
+/** Empties every table of every domain schema (order-independent thanks to CASCADE). */
 export async function resetDatabase(app: INestApplication) {
   const prisma = app.get(PrismaService);
-  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables
-    WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+  const tables = await prisma.$queryRaw<
+    { schemaname: string; tablename: string }[]
+  >`
+    SELECT schemaname, tablename FROM pg_tables
+    WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+      AND tablename <> '_prisma_migrations'`;
   if (tables.length === 0) return;
-  const list = tables.map((t) => `"public"."${t.tablename}"`).join(', ');
+  const list = tables
+    .map((t) => `"${t.schemaname}"."${t.tablename}"`)
+    .join(', ');
   await prisma.$executeRawUnsafe(`TRUNCATE ${list} CASCADE`);
 }
