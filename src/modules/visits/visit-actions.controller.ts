@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -31,5 +32,13 @@ export class VisitActionsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.visits.cancel(id, user, dto.reason);
+  }
+
+  @Get('report')
+  report(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.visits.report(id, user.id);
   }
 }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -7,8 +8,10 @@ import {
 import { CLOCK, type Clock } from '../../core/common/clock.js';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type { Visit, VisitStatus } from '../../generated/prisma/client.js';
+import { ConsentsService } from '../consents/consents.service.js';
 import { CompanionsService } from '../companions/companions.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import type { CompleteVisitDto } from './dto/complete-visit.dto.js';
 import type { ListVisitsQuery } from './dto/book-visit.dto.js';
 import { type Mission, MissionsRepository } from './missions.repository.js';
 
@@ -22,6 +25,7 @@ export class MissionsService {
     private readonly companions: CompanionsService,
     private readonly settings: SettingsService,
     private readonly cipher: FieldCipher,
+    private readonly consents: ConsentsService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -64,6 +68,40 @@ export class MissionsService {
       await this.missions.transition(visitId, 'CONFIRMED', {
         status: 'IN_PROGRESS',
         checkInAt: now,
+      }),
+    );
+  }
+
+  async complete(visitId: string, userId: string, dto: CompleteVisitDto) {
+    const visit = await this.own(visitId, userId);
+    if (visit.status !== 'IN_PROGRESS')
+      throw new ConflictException('Visit is not in progress');
+    const consented = await this.consents.isActive(visit.seniorId, 'WELLBEING');
+    if (consented && !dto.wellbeing)
+      throw new BadRequestException('Wellbeing check required');
+    if (!consented && dto.wellbeing)
+      throw new BadRequestException('No wellbeing consent');
+    const w = dto.wellbeing;
+    const check = w
+      ? {
+          appetite: w.appetite,
+          mood: w.mood,
+          mobility: w.mobility,
+          memory: w.memory,
+          home: w.home,
+          medsStock: w.medsStock,
+          urgent: w.urgent,
+          noteEnc: w.note ? this.cipher.encrypt(w.note) : null,
+        }
+      : null;
+    return this.moved(
+      await this.missions.complete({
+        visitId,
+        seniorId: visit.seniorId,
+        checkOutAt: this.now(),
+        reportEnc: this.cipher.encrypt(dto.report),
+        check,
+        alerts: [],
       }),
     );
   }

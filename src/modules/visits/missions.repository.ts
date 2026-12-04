@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
+  AlertRule,
   Prisma,
   Visit,
   VisitStatus,
@@ -73,5 +74,54 @@ export class MissionsRepository {
       });
       return tx.visit.findUnique({ where: { id } });
     });
+  }
+
+  /**
+   * IN_PROGRESS → DONE with its report, check and alerts, all or nothing.
+   * Null when the visit was no longer in progress.
+   */
+  async complete(input: {
+    visitId: string;
+    seniorId: string;
+    checkOutAt: Date;
+    reportEnc: Uint8Array<ArrayBuffer>;
+    check: Omit<
+      Prisma.WellbeingCheckUncheckedCreateInput,
+      'visitId' | 'seniorId'
+    > | null;
+    alerts: { rule: AlertRule; indicator: string | null }[];
+  }): Promise<Visit | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.visit.updateMany({
+        where: { id: input.visitId, status: 'IN_PROGRESS' },
+        data: { status: 'DONE', checkOutAt: input.checkOutAt },
+      });
+      if (!count) return null;
+      await tx.visitReport.create({
+        data: { visitId: input.visitId, textEnc: input.reportEnc },
+      });
+      if (input.check) {
+        const check = await tx.wellbeingCheck.create({
+          data: {
+            ...input.check,
+            visitId: input.visitId,
+            seniorId: input.seniorId,
+          },
+        });
+        if (input.alerts.length)
+          await tx.wellbeingAlert.createMany({
+            data: input.alerts.map((a) => ({
+              ...a,
+              seniorId: input.seniorId,
+              checkId: check.id,
+            })),
+          });
+      }
+      return tx.visit.findUnique({ where: { id: input.visitId } });
+    });
+  }
+
+  report(visitId: string) {
+    return this.prisma.visitReport.findUnique({ where: { visitId } });
   }
 }

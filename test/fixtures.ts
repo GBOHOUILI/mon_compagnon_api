@@ -131,3 +131,34 @@ export async function bookingSetup(app: INestApplication, planCode?: string) {
       .send({ companionId, start });
   return { ...circle, companion, book };
 }
+
+export const GOOD = {
+  appetite: 3,
+  mood: 3,
+  mobility: 3,
+  memory: 3,
+  home: 3,
+  medsStock: 3,
+  urgent: false,
+};
+
+/** A booked visit, accepted and checked in (start moved to now). */
+export async function visitInProgress(
+  s: Awaited<ReturnType<typeof bookingSetup>>,
+  daysAhead = 2,
+) {
+  const { body: visit } = await s.book(localSlot(daysAhead)).expect(201);
+  await s.companion.agent.post(`/api/v1/visits/${visit.id}/accept`).expect(200);
+  const start = new Date(Date.now() - 10 * 60_000 - daysAhead * 1000);
+  await s.prisma.visit.update({
+    where: { id: visit.id },
+    data: {
+      scheduledStart: start,
+      scheduledEnd: new Date(start.getTime() + 7.2e6),
+    },
+  });
+  await s.companion.agent
+    .post(`/api/v1/visits/${visit.id}/check-in`)
+    .expect(200);
+  return visit as { id: string };
+}

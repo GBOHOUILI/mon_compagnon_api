@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { AuthUser } from '../../core/common/auth/current-user.decorator.js';
 import { CLOCK, type Clock } from '../../core/common/clock.js';
+import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type { Visit } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
@@ -61,6 +62,7 @@ export class VisitsService {
     private readonly missions: MissionsService,
     private readonly missionsRepo: MissionsRepository,
     private readonly audit: AuditService,
+    private readonly cipher: FieldCipher,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -168,6 +170,31 @@ export class VisitsService {
         metadata: { feeXof: result.lateCancelFeeXof },
       });
     return this.cancelled(result);
+  }
+
+  async report(visitId: string, userId: string) {
+    const visit = await this.visits.findById(visitId);
+    if (!visit) throw new NotFoundException('Visit not found');
+    await this.access.require(visit.seniorId, userId).catch((e: unknown) => {
+      throw e instanceof NotFoundException
+        ? new NotFoundException('Visit not found')
+        : e;
+    });
+    const report = await this.missionsRepo.report(visitId);
+    if (!report) throw new NotFoundException('No report for this visit');
+    await this.audit.record({
+      actorId: userId,
+      action: 'visit.report.read',
+      entity: 'visit',
+      entityId: visitId,
+    });
+    return {
+      visitId,
+      text: this.cipher.decrypt(report.textEnc),
+      checkInAt: visit.checkInAt,
+      checkOutAt: visit.checkOutAt,
+      createdAt: report.createdAt,
+    };
   }
 
   private cancelled(visit: Visit | null): Visit {
