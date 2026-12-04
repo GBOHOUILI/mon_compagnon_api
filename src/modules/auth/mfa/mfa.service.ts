@@ -1,6 +1,8 @@
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -48,12 +50,21 @@ export class MfaService {
     return user;
   }
 
+  /** Per account, not per IP: a password thief spreading guesses over many addresses still gets 5. */
   private async check(user: User, code: string): Promise<void> {
+    const now = this.clock();
+    if (user.totpLockedUntil && user.totpLockedUntil > now)
+      throw new HttpException(
+        'Too many wrong codes, try again in 15 minutes',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     const secret = this.cipher.decrypt(user.totpSecretEnc!);
-    const step = verifyTotp(secret, code, this.clock(), user.totpLastStep);
+    const step = verifyTotp(secret, code, now, user.totpLastStep);
     // recordTotpStep is atomic, so two requests with the same code cannot both pass.
-    if (step === null || !(await this.users.recordTotpStep(user.id, step)))
+    if (step === null || !(await this.users.recordTotpStep(user.id, step))) {
+      await this.users.recordTotpFailure(user.id, now);
       throw new UnauthorizedException(INVALID);
+    }
   }
 
   private async get(userId: string): Promise<User> {

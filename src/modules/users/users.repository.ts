@@ -45,9 +45,27 @@ export class UsersRepository {
         id,
         OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }],
       },
-      data: { totpLastStep: step },
+      data: { totpLastStep: step, totpFailedCount: 0 },
     });
     return count === 1;
+  }
+
+  /** Counts a wrong TOTP code; the `max`-th one locks TOTP until `lockedUntil`. */
+  async recordTotpFailure(
+    id: string,
+    max: number,
+    lockedUntil: Date,
+  ): Promise<void> {
+    const { totpFailedCount } = await this.prisma.user.update({
+      where: { id },
+      data: { totpFailedCount: { increment: 1 } },
+      select: { totpFailedCount: true },
+    });
+    if (totpFailedCount >= max)
+      await this.prisma.user.update({
+        where: { id },
+        data: { totpFailedCount: 0, totpLockedUntil: lockedUntil },
+      });
   }
 
   listAdmins(): Promise<User[]> {

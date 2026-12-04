@@ -108,7 +108,8 @@ Erreurs, toujours au même format :
   activé, seules `/auth/me` et `/auth/mfa/setup|enable` répondent.
   Une fois activé, `POST /auth/login` renvoie `{ mfaRequired: true }` et un
   cookie `mc_mfa` (5 min), puis `POST /auth/mfa/verify` `{ code }` ouvre la
-  session. Un code TOTP ne sert qu'une fois. La connexion par SMS est refusée
+  session. Un code TOTP ne sert qu'une fois ; 5 codes faux de suite bloquent la
+  double authentification du compte pendant 15 minutes (réponse 429). La connexion par SMS est refusée
   aux admins.
 - `PATCH /admin/users/:id/status` (`SUPPORT`) suspend un compte et ferme ses
   sessions ; seul un super admin touche aux comptes de l'équipe ; le dernier

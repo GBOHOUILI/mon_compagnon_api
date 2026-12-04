@@ -165,4 +165,25 @@ describe('admin MFA (e2e)', () => {
       .expect(200);
     await agent.get('/api/v1/auth/me').expect(200);
   });
+
+  it('five wrong codes lock TOTP for the account, from any device', async () => {
+    const { secret } = await adminWithTotp();
+    for (let i = 0; i < 5; i++) {
+      const agent = request.agent(app.getHttpServer());
+      await login(agent).expect(200);
+      await agent
+        .post('/api/v1/auth/mfa/verify')
+        .send({ code: '000000' })
+        .expect(401);
+    }
+    const agent = request.agent(app.getHttpServer());
+    await login(agent).expect(200);
+    const res = await agent
+      .post('/api/v1/auth/mfa/verify')
+      .send({ code: totpCode(secret, new Date(Date.now() + NEXT_STEP)) })
+      .expect(429);
+    expect(res.body.message).toBe(
+      'Too many wrong codes, try again in 15 minutes',
+    );
+  });
 });

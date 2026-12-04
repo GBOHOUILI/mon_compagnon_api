@@ -13,6 +13,9 @@ export interface NewUser {
   phoneVerifiedAt?: Date;
 }
 
+export const TOTP_MAX_FAILURES = 5;
+export const TOTP_LOCK_MS = 15 * 60_000;
+
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 /** Diaspora targeting needs a country; a Beninese number is enough to know it. */
@@ -65,6 +68,14 @@ export class UsersService {
 
   enableTotp(id: string, at: Date): Promise<User> {
     return this.users.update(id, { totpEnabledAt: at });
+  }
+
+  recordTotpFailure(id: string, at: Date): Promise<void> {
+    return this.users.recordTotpFailure(
+      id,
+      TOTP_MAX_FAILURES,
+      new Date(at.getTime() + TOTP_LOCK_MS),
+    );
   }
 
   recordTotpStep(id: string, step: number): Promise<boolean> {
