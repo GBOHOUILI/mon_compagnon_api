@@ -14,13 +14,17 @@ export class UsersRepository {
     return this.prisma.user.findUnique({ where: { email } });
   }
 
+  findByPhone(phone: string): Promise<User | null> {
+    return this.prisma.user.findUnique({ where: { phone } });
+  }
+
   create(data: Prisma.UserCreateInput): Promise<User> {
     return this.prisma.user.create({ data });
   }
 
-  upsertByEmail(data: Prisma.UserCreateInput): Promise<User> {
+  upsertByPhone(data: Prisma.UserCreateInput): Promise<User> {
     return this.prisma.user.upsert({
-      where: { email: data.email },
+      where: { phone: data.phone },
       update: {},
       create: data,
     });

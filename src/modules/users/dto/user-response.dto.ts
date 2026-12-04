@@ -8,8 +8,9 @@ import {
 /** Public view of a user: never exposes the password hash. */
 export class UserResponseDto {
   @ApiProperty() id: string;
-  @ApiProperty() email: string;
-  @ApiProperty({ required: false, nullable: true }) phone: string | null;
+  @ApiProperty({ nullable: true }) email: string | null;
+  @ApiProperty({ example: '+2290197000000' }) phone: string;
+  @ApiProperty({ nullable: true, example: 'BJ' }) countryCode: string | null;
   @ApiProperty() firstName: string;
   @ApiProperty() lastName: string;
   @ApiProperty({ enum: Role }) role: Role;
@@ -17,12 +18,22 @@ export class UserResponseDto {
   @ApiProperty() createdAt: Date;
 
   static from(user: User): UserResponseDto {
-    const { id, email, phone, firstName, lastName, role, status, createdAt } =
-      user;
+    const {
+      id,
+      email,
+      phone,
+      countryCode,
+      firstName,
+      lastName,
+      role,
+      status,
+      createdAt,
+    } = user;
     return Object.assign(new UserResponseDto(), {
       id,
       email,
       phone,
+      countryCode,
       firstName,
       lastName,
       role,

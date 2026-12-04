@@ -71,7 +71,7 @@ export class Env {
     validator: {
       validate: (v: unknown, args) =>
         ['console', 'memory'].includes(v as string) &&
-        (args?.object as Env).NODE_ENV !== 'production',
+        (args?.object as Env | undefined)?.NODE_ENV !== 'production',
       defaultMessage: () =>
         'must be console or memory, and no fake provider is allowed in production',
     },

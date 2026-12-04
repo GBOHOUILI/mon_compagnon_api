@@ -13,6 +13,8 @@ docker compose up -d          # PostgreSQL : dev sur 5442, tests sur 5443
 cp .env.example .env
 pnpm keys:generate            # paire de clés ES256 pour les JWT, écrite dans .env
 pnpm db:migrate               # applique les migrations
+                              # (après la migration identity_v2 : `pnpm prisma migrate reset`
+                              #  une fois, le téléphone devenant obligatoire)
 pnpm db:seed                  # comptes de démo
 pnpm start:dev                # http://localhost:4000/api/v1
 ```
@@ -23,12 +25,13 @@ Documentation interactive : <http://localhost:4000/api/docs>.
 
 Mot de passe commun : `MonCompagnon2026!` (variable `SEED_PASSWORD`).
 
-| E-mail                       | Rôle                      |
-| ---------------------------- | ------------------------- |
-| `nadege@moncompagnon.bj`     | FAMILY (espace proche)    |
-| `mme.adjovi@moncompagnon.bj` | SENIOR                    |
-| `julienne@moncompagnon.bj`   | COMPANION (accompagnante) |
-| `equipe@moncompagnon.bj`     | ADMIN                     |
+| E-mail                       | Téléphone        | Rôle                      |
+| ---------------------------- | ---------------- | ------------------------- |
+| `nadege@moncompagnon.bj`     | `+2290190000001` | FAMILY (espace proche)    |
+| `mme.adjovi@moncompagnon.bj` | `+2290190000002` | SENIOR                    |
+| `julienne@moncompagnon.bj`   | `+2290190000003` | COMPANION (accompagnante) |
+| `equipe@moncompagnon.bj`     | `+2290190000004` | ADMIN                     |
+| `superadmin@moncompagnon.bj` | `+2290190000099` | SUPER_ADMIN               |
 
 ## Commandes
 

@@ -18,27 +18,38 @@ const passwordHash = await argon2.hash(
 const people = [
   {
     email: 'nadege@moncompagnon.bj',
+    phone: '+2290190000001',
     firstName: 'Nadège',
     lastName: 'K.',
     role: Role.FAMILY,
   },
   {
     email: 'mme.adjovi@moncompagnon.bj',
+    phone: '+2290190000002',
     firstName: 'Mme',
     lastName: 'Adjovi',
     role: Role.SENIOR,
   },
   {
     email: 'julienne@moncompagnon.bj',
+    phone: '+2290190000003',
     firstName: 'Julienne',
     lastName: 'A.',
     role: Role.COMPANION,
   },
   {
     email: 'equipe@moncompagnon.bj',
+    phone: '+2290190000004',
     firstName: 'Équipe',
     lastName: 'Cotonou',
     role: Role.ADMIN,
+  },
+  {
+    email: 'superadmin@moncompagnon.bj',
+    phone: '+2290190000099',
+    firstName: 'Super',
+    lastName: 'Admin',
+    role: Role.SUPER_ADMIN,
   },
 ];
 for (const person of people) await users.ensure({ ...person, passwordHash });

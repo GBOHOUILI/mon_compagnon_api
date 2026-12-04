@@ -34,7 +34,9 @@ export class AuthService {
 
   async register(dto: RegisterDto, userAgent?: string): Promise<Session> {
     const { password, ...profile } = dto;
-    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    const passwordHash = password
+      ? await argon2.hash(password, { type: argon2.argon2id })
+      : undefined;
     const user = await this.users.create({ ...profile, passwordHash });
     return this.openSession(user, false, userAgent);
   }

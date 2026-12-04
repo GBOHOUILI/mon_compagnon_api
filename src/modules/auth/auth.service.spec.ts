@@ -53,6 +53,7 @@ describe('AuthService', () => {
   it('hashes the password with argon2id on register', async () => {
     const { service, users } = await setup();
     await service.register({
+      phone: '+2290197000000',
       email: 'a@b.c',
       password: '12345678',
       firstName: 'A',

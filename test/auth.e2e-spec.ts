@@ -5,6 +5,7 @@ import { createTestApp, resetDatabase } from './app.js';
 
 const family = {
   email: 'nadege@example.com',
+  phone: '+2290197000001',
   password: 'motdepasse',
   firstName: 'Nadège',
   lastName: 'K.',
@@ -127,5 +128,93 @@ describe('auth (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: family.email, password: family.password })
       .expect(403);
+  });
+
+  it('stores the phone in E.164 and derives the country', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ ...family, phone: '01 97 00 00 01' })
+      .expect(201);
+    expect(res.body).toMatchObject({
+      phone: '+2290197000001',
+      countryCode: 'BJ',
+    });
+  });
+
+  it('keeps an explicit country and leaves foreign numbers without one', async () => {
+    const server = app.getHttpServer();
+    const paris = await request(server)
+      .post('/api/v1/auth/register')
+      .send({ ...family, phone: '+33612345678' })
+      .expect(201);
+    expect(paris.body.countryCode).toBeNull();
+    const declared = await request(server)
+      .post('/api/v1/auth/register')
+      .send({
+        ...family,
+        email: 'autre@example.com',
+        phone: '+33612345679',
+        countryCode: 'FR',
+      })
+      .expect(201);
+    expect(declared.body.countryCode).toBe('FR');
+  });
+
+  it('requires a valid phone', async () => {
+    const server = app.getHttpServer();
+    const { phone: _omit, ...noPhone } = family;
+    await request(server)
+      .post('/api/v1/auth/register')
+      .send(noPhone)
+      .expect(400);
+    await request(server)
+      .post('/api/v1/auth/register')
+      .send({ ...family, phone: 'abc' })
+      .expect(400);
+  });
+
+  it('allows a phone-only account without email or password', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        phone: '+2290197000002',
+        firstName: 'Koffi',
+        lastName: 'A.',
+        role: 'FAMILY',
+      })
+      .expect(201);
+    expect(res.body.email).toBeNull();
+  });
+
+  it('requires a password when an email is given', async () => {
+    const { password: _omit, ...noPassword } = family;
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send(noPassword)
+      .expect(400);
+  });
+
+  it('refuses a duplicate phone with 409', async () => {
+    const server = app.getHttpServer();
+    await request(server)
+      .post('/api/v1/auth/register')
+      .send(family)
+      .expect(201);
+    const res = await request(server)
+      .post('/api/v1/auth/register')
+      .send({ ...family, email: 'autre@example.com' })
+      .expect(409);
+    expect(res.body.message).toBe('Phone already registered');
+  });
+
+  it('rejects UPDATE and DELETE on the audit log', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.$executeRaw`INSERT INTO ops.audit_logs (action, entity) VALUES ('test', 'none')`;
+    await expect(
+      prisma.$executeRaw`UPDATE ops.audit_logs SET action = 'x'`,
+    ).rejects.toThrow(/append-only/);
+    await expect(
+      prisma.$executeRaw`DELETE FROM ops.audit_logs`,
+    ).rejects.toThrow(/append-only/);
   });
 });

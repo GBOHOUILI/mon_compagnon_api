@@ -3,15 +3,20 @@ import type { Role, User } from '../../generated/prisma/client.js';
 import { UsersRepository } from './users.repository.js';
 
 export interface NewUser {
-  email: string;
-  phone?: string;
+  phone: string;
+  email?: string;
+  countryCode?: string;
   firstName: string;
   lastName: string;
   role: Role;
-  passwordHash: string;
+  passwordHash?: string;
 }
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+/** Diaspora targeting needs a country; a Beninese number is enough to know it. */
+const countryOf = (input: NewUser) =>
+  input.countryCode ?? (input.phone.startsWith('+229') ? 'BJ' : null);
 
 @Injectable()
 export class UsersService {
@@ -25,19 +30,31 @@ export class UsersService {
     return this.users.findByEmail(normalizeEmail(email));
   }
 
+  findByPhone(phone: string) {
+    return this.users.findByPhone(phone);
+  }
+
   async create(input: NewUser): Promise<User> {
-    const email = normalizeEmail(input.email);
-    if (await this.users.findByEmail(email)) {
+    const email = input.email ? normalizeEmail(input.email) : null;
+    if (await this.users.findByPhone(input.phone)) {
+      throw new ConflictException('Phone already registered');
+    }
+    if (email && (await this.users.findByEmail(email))) {
       throw new ConflictException('Email already registered');
     }
-    return this.users.create({ ...input, email });
+    return this.users.create({
+      ...input,
+      email,
+      countryCode: countryOf(input),
+    });
   }
 
   /** Seed only: creates the user once, leaves an existing one untouched. */
   ensure(input: NewUser): Promise<User> {
-    return this.users.upsertByEmail({
+    return this.users.upsertByPhone({
       ...input,
-      email: normalizeEmail(input.email),
+      email: input.email ? normalizeEmail(input.email) : null,
+      countryCode: countryOf(input),
     });
   }
 }
