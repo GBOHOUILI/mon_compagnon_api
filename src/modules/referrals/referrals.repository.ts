@@ -65,10 +65,21 @@ export class ReferralsRepository {
       : null;
   }
 
+  /** A new program starts active and replaces the active one for its pair. */
   createProgram(
     data: Prisma.ReferralProgramCreateInput,
   ): Promise<ReferralProgram> {
-    return this.prisma.referralProgram.create({ data });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.referralProgram.updateMany({
+        where: {
+          referrerRole: data.referrerRole,
+          referredRole: data.referredRole,
+          active: true,
+        },
+        data: { active: false },
+      });
+      return tx.referralProgram.create({ data });
+    });
   }
 
   programs(): Promise<ReferralProgram[]> {
@@ -77,16 +88,25 @@ export class ReferralsRepository {
     });
   }
 
-  async setProgramActive(
+  /** Turning a program on turns off the other active one for the same pair. */
+  setProgramActive(
     id: string,
     active: boolean,
   ): Promise<ReferralProgram | null> {
-    const { count } = await this.prisma.referralProgram.updateMany({
-      where: { id },
-      data: { active },
+    return this.prisma.$transaction(async (tx) => {
+      const program = await tx.referralProgram.findUnique({ where: { id } });
+      if (!program) return null;
+      if (active)
+        await tx.referralProgram.updateMany({
+          where: {
+            referrerRole: program.referrerRole,
+            referredRole: program.referredRole,
+            active: true,
+            id: { not: id },
+          },
+          data: { active: false },
+        });
+      return tx.referralProgram.update({ where: { id }, data: { active } });
     });
-    return count
-      ? this.prisma.referralProgram.findUnique({ where: { id } })
-      : null;
   }
 }

@@ -136,6 +136,48 @@ describe('referrals (e2e)', () => {
     ).toBe(0);
   });
 
+  it('keeps one active program per referrer → referred pair', async () => {
+    const mk = await adminAgent(app, ['MARKETING']);
+    const program = (code: string, referredRole = 'FAMILY') =>
+      mk.agent
+        .post('/api/v1/admin/referral-programs')
+        .send({
+          code,
+          referrerRole: 'FAMILY',
+          referredRole,
+          rewardKind: 'CREDIT',
+          referrerRewardXof: 2000,
+          qualifyRule: 'FIRST_PAID_VISIT',
+          monthlyCapPerReferrer: 5,
+        })
+        .expect(201);
+    const { body: first } = await program('FAMILY_FAMILY_A');
+    await program('FAMILY_SENIOR_A', 'SENIOR');
+    await program('FAMILY_FAMILY_B');
+    const active = async () => {
+      const { body } = await mk.agent
+        .get('/api/v1/admin/referral-programs')
+        .expect(200);
+      return body
+        .filter((p: { active: boolean }) => p.active)
+        .map((p: { code: string }) => p.code)
+        .sort();
+    };
+    expect(await active()).toEqual(['FAMILY_FAMILY_B', 'FAMILY_SENIOR_A']);
+
+    await mk.agent
+      .patch(`/api/v1/admin/referral-programs/${first.id}`)
+      .send({ active: true })
+      .expect(200);
+    expect(await active()).toEqual(['FAMILY_FAMILY_A', 'FAMILY_SENIOR_A']);
+
+    await mk.agent
+      .patch(`/api/v1/admin/referral-programs/${first.id}`)
+      .send({ active: false })
+      .expect(200);
+    expect(await active()).toEqual(['FAMILY_SENIOR_A']);
+  });
+
   it('programs are created, listed and switched off, never edited', async () => {
     const mk = await adminAgent(app, ['MARKETING']);
     const { body: prog } = await mk.agent
