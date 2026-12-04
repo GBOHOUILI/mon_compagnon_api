@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -84,6 +85,8 @@ export class AdminController {
     @Query('entityId') entityId?: string,
     @Query('cursor') cursor?: string,
   ) {
+    if (cursor !== undefined && !/^\d+$/.test(cursor))
+      throw new BadRequestException('cursor must be an audit entry id');
     return this.audit.page({ entity, entityId }, cursor);
   }
 }

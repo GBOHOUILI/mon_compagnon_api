@@ -212,4 +212,9 @@ describe('admin management (e2e)', () => {
     expect(second.body.items).toHaveLength(11);
     expect(second.body.nextCursor).toBeNull();
   });
+
+  it('an invalid audit cursor is a 400, not a 500', async () => {
+    const agent = await signedIn('super@example.com');
+    await agent.get('/api/v1/admin/audit?cursor=abc').expect(400);
+  });
 });
