@@ -1,0 +1,54 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { OtpChallenge } from '../../../generated/prisma/client.js';
+
+@Injectable()
+export class OtpRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  countSince(phone: string, since: Date): Promise<number> {
+    return this.prisma.otpChallenge.count({
+      where: { phone, createdAt: { gte: since } },
+    });
+  }
+
+  create(data: {
+    phone: string;
+    codeHash: string;
+    expiresAt: Date;
+    createdAt: Date;
+  }): Promise<OtpChallenge> {
+    return this.prisma.otpChallenge.create({ data });
+  }
+
+  /** Retires every pending code of the phone (a newer one replaces them). */
+  async invalidatePending(phone: string, at: Date): Promise<void> {
+    await this.prisma.otpChallenge.updateMany({
+      where: { phone, consumedAt: null },
+      data: { consumedAt: at },
+    });
+  }
+
+  latestUnconsumed(phone: string): Promise<OtpChallenge | null> {
+    return this.prisma.otpChallenge.findFirst({
+      where: { phone, consumedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Spends one attempt atomically; false once the budget is used up. */
+  async tryAttempt(id: string, max: number): Promise<boolean> {
+    const { count } = await this.prisma.otpChallenge.updateMany({
+      where: { id, attempts: { lt: max } },
+      data: { attempts: { increment: 1 } },
+    });
+    return count === 1;
+  }
+
+  async consume(id: string, at: Date): Promise<void> {
+    await this.prisma.otpChallenge.update({
+      where: { id },
+      data: { consumedAt: at },
+    });
+  }
+}
