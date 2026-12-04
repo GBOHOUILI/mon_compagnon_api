@@ -77,6 +77,22 @@ export class Env {
     },
   })
   SMS_PROVIDER: 'console' | 'memory';
+
+  /** Only local disk exists yet: production refuses to start until an object store is wired. */
+  @ValidateBy({
+    name: 'isUsableStorageProvider',
+    validator: {
+      validate: (v: unknown, args) =>
+        v === 'local' &&
+        (args?.object as Env | undefined)?.NODE_ENV !== 'production',
+      defaultMessage: () =>
+        'must be local, and local storage is not allowed in production',
+    },
+  })
+  STORAGE_PROVIDER: 'local';
+
+  @IsString()
+  STORAGE_DIR = './storage';
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {

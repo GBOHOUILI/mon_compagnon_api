@@ -1,5 +1,8 @@
 import 'reflect-metadata';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const { privateKey, publicKey } = generateKeyPairSync('ec', {
   namedCurve: 'P-256',
@@ -17,4 +20,6 @@ Object.assign(process.env, {
   DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   OTP_PEPPER: randomBytes(32).toString('hex'),
   SMS_PROVIDER: 'memory',
+  STORAGE_PROVIDER: 'local',
+  STORAGE_DIR: mkdtempSync(join(tmpdir(), 'mc-e2e-storage-')),
 });

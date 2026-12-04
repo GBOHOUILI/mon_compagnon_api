@@ -8,6 +8,7 @@ const valid = {
   DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64'),
   OTP_PEPPER: 'p'.repeat(32),
   SMS_PROVIDER: 'console',
+  STORAGE_PROVIDER: 'local',
 };
 
 describe('validateEnv', () => {
@@ -53,5 +54,15 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(
       /SMS_PROVIDER/,
     );
+  });
+
+  it('refuses local file storage in production', () => {
+    expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(
+      /STORAGE_PROVIDER/,
+    );
+  });
+
+  it('defaults the storage directory', () => {
+    expect(validateEnv(valid).STORAGE_DIR).toBe('./storage');
   });
 });
