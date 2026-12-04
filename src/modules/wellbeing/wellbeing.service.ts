@@ -97,7 +97,15 @@ export class WellbeingService {
   }
 
   async all(status?: AlertStatus) {
-    return (await this.wellbeing.alerts(status)).map(alertView);
+    const alerts = await this.wellbeing.alerts(status);
+    const seniors = await this.wellbeing.seniorNames([
+      ...new Set(alerts.map((a) => a.seniorId)),
+    ]);
+    const byId = new Map(seniors.map(({ id, ...name }) => [id, name]));
+    return alerts.map((a) => ({
+      ...alertView(a),
+      senior: byId.get(a.seniorId) ?? null,
+    }));
   }
 
   async resolve(alertId: string, actorId: string, note: string) {

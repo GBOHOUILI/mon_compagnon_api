@@ -102,6 +102,7 @@ describe('wellbeing signal (e2e)', () => {
     expect(open[0]).toMatchObject({
       rule: 'SHARP_DROP',
       indicator: 'mobility',
+      senior: { firstName: expect.any(String), city: expect.any(String) },
     });
     await ops.agent
       .post(`/api/v1/admin/alerts/${open[0].id}/resolve`)

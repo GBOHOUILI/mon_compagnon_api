@@ -39,6 +39,13 @@ export class WellbeingRepository {
     });
   }
 
+  seniorNames(ids: string[]) {
+    return this.prisma.seniorProfile.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, firstName: true, lastName: true, city: true },
+    });
+  }
+
   findAlert(id: string): Promise<WellbeingAlert | null> {
     return this.prisma.wellbeingAlert.findUnique({ where: { id } });
   }
