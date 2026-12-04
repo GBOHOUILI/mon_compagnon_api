@@ -53,7 +53,9 @@ describe('visit completion (e2e)', () => {
       SELECT text_enc FROM visits.visit_reports`;
     expect(raw[0].text_enc.toString('latin1')).not.toContain('Dantokpa');
     const check = await prisma.wellbeingCheck.findFirstOrThrow();
-    expect(Buffer.from(check.noteEnc!).toString('latin1')).not.toContain('Genou');
+    expect(Buffer.from(check.noteEnc!).toString('latin1')).not.toContain(
+      'Genou',
+    );
   });
 
   it('requires the check when the senior consented', async () => {

@@ -11,6 +11,8 @@ import type { Visit, VisitStatus } from '../../generated/prisma/client.js';
 import { ConsentsService } from '../consents/consents.service.js';
 import { CompanionsService } from '../companions/companions.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { evaluateAlerts } from '../wellbeing/alert.rules.js';
+import { WellbeingRepository } from '../wellbeing/wellbeing.repository.js';
 import type { CompleteVisitDto } from './dto/complete-visit.dto.js';
 import type { ListVisitsQuery } from './dto/book-visit.dto.js';
 import { type Mission, MissionsRepository } from './missions.repository.js';
@@ -26,6 +28,7 @@ export class MissionsService {
     private readonly settings: SettingsService,
     private readonly cipher: FieldCipher,
     private readonly consents: ConsentsService,
+    private readonly wellbeing: WellbeingRepository,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -94,6 +97,12 @@ export class MissionsService {
           noteEnc: w.note ? this.cipher.encrypt(w.note) : null,
         }
       : null;
+    const alerts = check
+      ? evaluateAlerts(
+          check,
+          await this.wellbeing.lastChecks(visit.seniorId, 2),
+        )
+      : [];
     return this.moved(
       await this.missions.complete({
         visitId,
@@ -101,7 +110,7 @@ export class MissionsService {
         checkOutAt: this.now(),
         reportEnc: this.cipher.encrypt(dto.report),
         check,
-        alerts: [],
+        alerts,
       }),
     );
   }

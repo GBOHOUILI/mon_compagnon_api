@@ -82,6 +82,12 @@ export class SubscriptionsService {
     return sub;
   }
 
+  /** Premium-like plans show the history and the trend alerts. */
+  async hasWellbeingHistory(seniorId: string): Promise<boolean> {
+    const sub = await this.subscriptions.findBySenior(seniorId);
+    return sub?.status === 'ACTIVE' && sub.plan.wellbeingHistory;
+  }
+
   /** Visits left in the current period of an active subscription, and credits. */
   async usage(seniorId: string): Promise<Usage | null> {
     const subscription = await this.subscriptions.findBySenior(seniorId);
