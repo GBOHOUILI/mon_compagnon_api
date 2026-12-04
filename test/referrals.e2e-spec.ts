@@ -1,0 +1,168 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { PrismaService } from '../src/core/prisma/prisma.service.js';
+import { ReferralsService } from '../src/modules/referrals/referrals.service.js';
+import {
+  adminAgent,
+  createTestApp,
+  resetDatabase,
+  signUp,
+  smsCode,
+} from './app.js';
+
+let n = 0;
+async function register(
+  app: INestApplication,
+  referralCode?: string,
+  role: 'FAMILY' | 'COMPANION' | 'AFFILIATE' = 'FAMILY',
+) {
+  n += 1;
+  const phone = `+22901${String(50000000 + n).padStart(8, '0')}`;
+  const agent = request.agent(app.getHttpServer());
+  const res = await agent
+    .post('/api/v1/auth/register')
+    .send({
+      phone,
+      code: await smsCode(app, phone),
+      firstName: `Ami${n}`,
+      lastName: 'Test',
+      role,
+      referralCode,
+    })
+    .expect(201);
+  return { agent, id: res.body.id as string };
+}
+
+describe('referrals (e2e)', () => {
+  let app: INestApplication;
+  beforeAll(async () => {
+    app = await createTestApp();
+  });
+  beforeEach(() => resetDatabase(app));
+  afterAll(() => app.close());
+
+  it('gives every account a code and lists who it brought', async () => {
+    const a = await signUp(app, 'FAMILY', 'Nadège');
+    const { body: me } = await a.agent.get('/api/v1/referrals/me').expect(200);
+    expect(me.code).toMatch(/^NADEGE\d{2}$/);
+    expect(me.link).toBe(`http://localhost:3000/?ref=${me.code}`);
+    const again = await a.agent.get('/api/v1/referrals/me').expect(200);
+    expect(again.body.code).toBe(me.code);
+
+    await register(app, me.code.toLowerCase(), 'COMPANION');
+    const { body } = await a.agent.get('/api/v1/referrals/me').expect(200);
+    expect(body.referrals).toEqual([
+      expect.objectContaining({
+        role: 'COMPANION',
+        status: 'PENDING',
+        lastInitial: 'T.',
+      }),
+    ]);
+  });
+
+  it('keeps the first sponsor forever and refuses self-referral', async () => {
+    const a = await signUp(app, 'FAMILY');
+    const codeA = (await a.agent.get('/api/v1/referrals/me')).body.code;
+    const b = await register(app, codeA);
+    const codeB = (await b.agent.get('/api/v1/referrals/me')).body.code;
+    const c = await register(app, codeB);
+    const referrals = app.get(ReferralsService);
+    await referrals.attach(c.id, codeA);
+    await referrals.attach(a.id, codeA);
+    const prisma = app.get(PrismaService);
+    const sponsorOfC = await prisma.referral.findUniqueOrThrow({
+      where: { referredId: c.id },
+    });
+    expect(sponsorOfC.referrerId).toBe(b.id);
+    expect(await prisma.referral.count({ where: { referredId: a.id } })).toBe(
+      0,
+    );
+  });
+
+  it('never blocks a sign-up with an unknown code', async () => {
+    const x = await register(app, 'NOPE-1234');
+    expect(
+      await app
+        .get(PrismaService)
+        .referral.count({ where: { referredId: x.id } }),
+    ).toBe(0);
+  });
+
+  it('lets partners sign up and share their code', async () => {
+    const p = await register(app, undefined, 'AFFILIATE');
+    const { body } = await p.agent.get('/api/v1/referrals/me').expect(200);
+    expect(body.code).toMatch(/^AMI/);
+  });
+
+  it('campaign codes need MARKETING and have no owner', async () => {
+    const ops = await adminAgent(app, ['OPS']);
+    await ops.agent
+      .post('/api/v1/admin/referral-codes')
+      .send({ code: 'EGLISE-AKPAKPA', label: 'Paroisse Akpakpa' })
+      .expect(403);
+    const mk = await adminAgent(app, ['MARKETING']);
+    await mk.agent
+      .post('/api/v1/admin/referral-codes')
+      .send({ code: 'EGLISE-AKPAKPA', label: 'Paroisse Akpakpa' })
+      .expect(201);
+    await mk.agent
+      .post('/api/v1/admin/referral-codes')
+      .send({ code: 'EGLISE-AKPAKPA', label: 'Doublon' })
+      .expect(409);
+    const x = await register(app, 'eglise-akpakpa');
+    const r = await app
+      .get(PrismaService)
+      .referral.findUniqueOrThrow({ where: { referredId: x.id } });
+    expect(r.referrerId).toBeNull();
+    const { body } = await mk.agent
+      .get('/api/v1/admin/referral-codes')
+      .expect(200);
+    expect(body).toEqual([
+      expect.objectContaining({
+        code: 'EGLISE-AKPAKPA',
+        referrals: 1,
+        active: true,
+      }),
+    ]);
+    await mk.agent
+      .patch(`/api/v1/admin/referral-codes/${body[0].id}`)
+      .send({ active: false })
+      .expect(200);
+    const y = await register(app, 'EGLISE-AKPAKPA');
+    expect(
+      await app
+        .get(PrismaService)
+        .referral.count({ where: { referredId: y.id } }),
+    ).toBe(0);
+  });
+
+  it('programs are created, listed and switched off, never edited', async () => {
+    const mk = await adminAgent(app, ['MARKETING']);
+    const { body: prog } = await mk.agent
+      .post('/api/v1/admin/referral-programs')
+      .send({
+        code: 'FAMILY_FAMILY_2026',
+        referrerRole: 'FAMILY',
+        referredRole: 'FAMILY',
+        rewardKind: 'CREDIT',
+        referrerRewardXof: 5000,
+        referredDiscountXof: 5000,
+        qualifyRule: 'FIRST_PAID_VISIT',
+        monthlyCapPerReferrer: 5,
+      })
+      .expect(201);
+    expect(prog).toMatchObject({ holdDays: 14, qualifyCount: 1, active: true });
+    await mk.agent
+      .patch(`/api/v1/admin/referral-programs/${prog.id}`)
+      .send({ referrerRewardXof: 1 })
+      .expect(400);
+    await mk.agent
+      .patch(`/api/v1/admin/referral-programs/${prog.id}`)
+      .send({ active: false })
+      .expect(200);
+    const { body } = await mk.agent
+      .get('/api/v1/admin/referral-programs')
+      .expect(200);
+    expect(body[0].active).toBe(false);
+  });
+});

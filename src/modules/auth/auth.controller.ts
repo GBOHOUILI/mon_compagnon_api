@@ -81,7 +81,11 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const session = await this.auth.register(dto, req.get('user-agent'));
+    const session = await this.auth.register(
+      dto,
+      req.get('user-agent'),
+      req.ip,
+    );
     setSessionCookies(res, session, this.config);
     return UserResponseDto.from(session.user);
   }
