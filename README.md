@@ -11,7 +11,7 @@ Prérequis : Node 24, pnpm, Docker.
 pnpm install
 docker compose up -d          # PostgreSQL : dev sur 5442, tests sur 5443
 cp .env.example .env
-pnpm keys:generate            # paire de clés ES256 pour les JWT, écrite dans .env
+pnpm keys:generate            # clés JWT ES256, clé de chiffrement et poivre SMS, écrits dans .env
 pnpm db:migrate               # applique les migrations
                               # (après la migration identity_v2 : `pnpm prisma migrate reset`
                               #  une fois, le téléphone devenant obligatoire)
@@ -35,24 +35,25 @@ Mot de passe commun : `MonCompagnon2026!` (variable `SEED_PASSWORD`).
 
 ## Commandes
 
-| Commande                                       | Rôle                                      |
-| ---------------------------------------------- | ----------------------------------------- |
-| `pnpm start:dev`                               | serveur avec rechargement                 |
-| `pnpm build` / `pnpm start:prod`               | build et exécution de production          |
-| `pnpm test`                                    | tests unitaires (Vitest)                  |
-| `pnpm test:e2e`                                | tests de bout en bout sur la base de test |
-| `pnpm lint` / `pnpm format` / `pnpm typecheck` | qualité                                   |
-| `pnpm db:migrate`                              | crée et applique une migration (dev)      |
-| `pnpm db:deploy`                               | applique les migrations (CI, production)  |
-| `pnpm db:seed`                                 | comptes de démo (idempotent)              |
-| `pnpm keys:generate`                           | nouvelle paire de clés JWT locale         |
+| Commande                                                                      | Rôle                                            |
+| ----------------------------------------------------------------------------- | ----------------------------------------------- |
+| `pnpm start:dev`                                                              | serveur avec rechargement                       |
+| `pnpm build` / `pnpm start:prod`                                              | build et exécution de production                |
+| `pnpm test`                                                                   | tests unitaires (Vitest)                        |
+| `pnpm test:e2e`                                                               | tests de bout en bout sur la base de test       |
+| `pnpm lint` / `pnpm format` / `pnpm typecheck`                                | qualité                                         |
+| `pnpm db:migrate`                                                             | crée et applique une migration (dev)            |
+| `pnpm db:deploy`                                                              | applique les migrations (CI, production)        |
+| `pnpm db:seed`                                                                | comptes de démo (idempotent)                    |
+| `pnpm keys:generate`                                                          | nouveaux secrets locaux (JWT, chiffrement, SMS) |
+| `pnpm admin:create-super -- --email … --phone … --first-name … --last-name …` | crée un super admin (mot de passe demandé)      |
 
 ## Structure
 
 ```
 src/
   core/        infrastructure transverse : config, Prisma, erreurs, décorateurs
-  modules/     une fonctionnalité = un dossier (health, users, auth…)
+  modules/     une fonctionnalité = un dossier (health, users, auth, admin, audit…)
   cli/         scripts (seed)
 prisma/        schéma et migrations
 test/          tests de bout en bout
@@ -79,10 +80,47 @@ Erreurs, toujours au même format :
 
 ## Authentification
 
-- `POST /api/v1/auth/register` (rôles FAMILY, SENIOR, COMPANION),
-  `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`.
+### Familles, seniors, accompagnants : téléphone + code SMS
+
+- `POST /api/v1/auth/otp/request` `{ phone }` envoie un code à 6 chiffres ;
+  réponse `202 { sent: true }` identique que le numéro ait un compte ou non.
+- `POST /auth/register` `{ phone, code, firstName, lastName, role, email?, password?, countryCode? }`
+  (rôles FAMILY, SENIOR, COMPANION) ; `POST /auth/otp/login` `{ phone, code, remember? }`.
+- Numéros acceptés au format local (`01 97 00 00 00`) ou international, stockés
+  en E.164 (`+2290197000000`). `countryCode` vaut `BJ` pour un numéro béninois
+  si rien n'est précisé.
+- Code valable 5 minutes, 5 essais, 3 envois par numéro et par heure ; une
+  nouvelle demande annule les codes précédents ; stocké haché (HMAC, `OTP_PEPPER`).
+- `POST /auth/login` (e-mail + mot de passe) reste possible pour qui a un mot
+  de passe.
+- **Fournisseur SMS** : aucun n'est encore branché. `SMS_PROVIDER=console`
+  affiche les codes dans les logs ; l'API refuse de démarrer en production
+  tant qu'un vrai fournisseur n'est pas ajouté.
+
+### Équipe : rôles, permissions, double authentification
+
+- `ADMIN` reçoit des permissions par métier : `OPS`, `FINANCE`, `ADS`,
+  `MODERATION`, `SUPPORT` (`@RequirePermission(...)`), relues en base à chaque
+  requête. `SUPER_ADMIN` a toutes les permissions.
+- Un `SUPER_ADMIN` se crée uniquement par `pnpm admin:create-super` ; l'API ne
+  crée que des `ADMIN` (`POST /admin/admins`, super admin seulement).
+- **TOTP obligatoire** pour `ADMIN` et `SUPER_ADMIN` : tant qu'il n'est pas
+  activé, seules `/auth/me` et `/auth/mfa/setup|enable` répondent.
+  Une fois activé, `POST /auth/login` renvoie `{ mfaRequired: true }` et un
+  cookie `mc_mfa` (5 min), puis `POST /auth/mfa/verify` `{ code }` ouvre la
+  session. Un code TOTP ne sert qu'une fois. La connexion par SMS est refusée
+  aux admins.
+- `PATCH /admin/users/:id/status` (`SUPPORT`) suspend un compte et ferme ses
+  sessions ; seul un super admin touche aux comptes de l'équipe ; le dernier
+  super admin actif ne peut pas être suspendu.
+- Journal d'audit en ajout seul (`ops.audit_logs`, un trigger refuse
+  `UPDATE`/`DELETE`), lisible par le super admin : `GET /admin/audit`.
+
+### Cookies et jetons
+
 - Cookies httpOnly, `SameSite=Lax`, `Secure` en production :
-  - `mc_access` : JWT signé ES256, 15 minutes, contient `sub`, `role`, `status` ;
+  - `mc_access` : JWT signé ES256, 15 minutes, contient `sub`, `role`,
+    `status`, `mfa` ;
   - `mc_refresh` : jeton opaque limité à `/api/v1/auth`, 30 jours avec
     « se souvenir de moi », sinon le temps de la session du navigateur.
 - Le refresh token est stocké haché et renouvelé à chaque usage. Réutiliser
@@ -92,3 +130,9 @@ Erreurs, toujours au même format :
   (`JWT_PUBLIC_KEY`) uniquement ; la clé privée ne quitte jamais l'API.
 - En production, `COOKIE_DOMAIN` doit être le domaine parent commun au front
   et à l'API (ex. `.moncompagnon.bj`), et `FRONT_ORIGIN` l'URL du front.
+
+### Données sensibles
+
+Les champs sensibles (secret TOTP aujourd'hui ; adresses, santé, Mobile Money
+dans les lots suivants) sont chiffrés en AES-256-GCM avec
+`DATA_ENCRYPTION_KEY`, jamais stockée en base.

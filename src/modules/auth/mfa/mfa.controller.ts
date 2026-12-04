@@ -20,6 +20,7 @@ import { Public } from '../../../core/common/auth/public.decorator.js';
 import { Roles } from '../../../core/common/auth/roles.decorator.js';
 import type { Env } from '../../../core/config/env.js';
 import { Role } from '../../../generated/prisma/client.js';
+import { AuditService } from '../../audit/audit.service.js';
 import { UserResponseDto } from '../../users/dto/user-response.dto.js';
 import {
   clearMfaCookie,
@@ -42,6 +43,7 @@ export class MfaController {
     private readonly auth: AuthService,
     private readonly accessTokens: AccessTokenService,
     private readonly config: ConfigService<Env, true>,
+    private readonly audit: AuditService,
   ) {}
 
   @AllowWithoutMfa()
@@ -64,6 +66,13 @@ export class MfaController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const user = await this.mfa.enable(current.id, dto.code);
+    await this.audit.record({
+      actorId: user.id,
+      action: 'auth.mfa.enable',
+      entity: 'user',
+      entityId: user.id,
+      ip: req.ip,
+    });
     const old: unknown = req.cookies?.[REFRESH_COOKIE];
     await this.auth.logout(typeof old === 'string' ? old : undefined);
     const session = await this.auth.openVerifiedSession(

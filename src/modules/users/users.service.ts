@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import type { Role, User } from '../../generated/prisma/client.js';
+import type { Role, User, UserStatus } from '../../generated/prisma/client.js';
 import { UsersRepository } from './users.repository.js';
 
 export interface NewUser {
@@ -69,5 +69,17 @@ export class UsersService {
 
   recordTotpStep(id: string, step: number): Promise<boolean> {
     return this.users.recordTotpStep(id, step);
+  }
+
+  listAdmins(): Promise<User[]> {
+    return this.users.listAdmins();
+  }
+
+  countActiveSuperAdmins(): Promise<number> {
+    return this.users.countActiveSuperAdmins();
+  }
+
+  setStatus(id: string, status: UserStatus): Promise<void> {
+    return this.users.setStatus(id, status, new Date());
   }
 }

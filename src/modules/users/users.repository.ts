@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { Prisma, User } from '../../generated/prisma/client.js';
+import type {
+  Prisma,
+  User,
+  UserStatus,
+} from '../../generated/prisma/client.js';
 
 @Injectable()
 export class UsersRepository {
@@ -44,5 +48,33 @@ export class UsersRepository {
       data: { totpLastStep: step },
     });
     return count === 1;
+  }
+
+  listAdmins(): Promise<User[]> {
+    return this.prisma.user.findMany({
+      where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] }, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  countActiveSuperAdmins(): Promise<number> {
+    return this.prisma.user.count({
+      where: { role: 'SUPER_ADMIN', status: 'ACTIVE', deletedAt: null },
+    });
+  }
+
+  /** A suspension also ends every open session of the user. */
+  async setStatus(id: string, status: UserStatus, at: Date): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id }, data: { status } }),
+      ...(status === 'SUSPENDED'
+        ? [
+            this.prisma.refreshToken.updateMany({
+              where: { userId: id, revokedAt: null },
+              data: { revokedAt: at },
+            }),
+          ]
+        : []),
+    ]);
   }
 }
