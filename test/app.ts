@@ -106,12 +106,14 @@ let adminCounter = 0;
 export async function adminAgent(
   app: INestApplication,
   permissions: AdminPermission[],
+  role: 'ADMIN' | 'SUPER_ADMIN' = 'ADMIN',
 ) {
   adminCounter += 1;
   const email = `ops${adminCounter}@example.com`;
   const admin = await createAdmin(app, {
     email,
     phone: `+22901${String(60000000 + adminCounter).padStart(8, '0')}`,
+    role,
   });
   await app.get(AdminGrantsService).replace(admin.id, permissions, admin.id);
   const agent = request.agent(app.getHttpServer());

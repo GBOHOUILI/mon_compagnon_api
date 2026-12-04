@@ -14,6 +14,8 @@ import { HealthModule } from './modules/health/health.module.js';
 import { SeniorsModule } from './modules/seniors/seniors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
+import { SettingsModule } from './modules/settings/settings.module.js';
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
@@ -30,6 +32,7 @@ import { UsersModule } from './modules/users/users.module.js';
     StorageModule,
     HealthModule,
     AuditModule,
+    SettingsModule,
     UsersModule,
     AdminModule,
     AuthModule,
