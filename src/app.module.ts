@@ -14,6 +14,7 @@ import { HealthModule } from './modules/health/health.module.js';
 import { SeniorsModule } from './modules/seniors/seniors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
+import { PlansModule } from './modules/plans/plans.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
@@ -38,6 +39,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     AuthModule,
     SeniorsModule,
     CompanionsModule,
+    PlansModule,
   ],
   // Registered before AuthModule's guard: throttling runs first.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
