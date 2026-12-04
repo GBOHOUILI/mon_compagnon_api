@@ -2,9 +2,28 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
   Plan,
+  Prisma,
   Subscription,
   VisitCredit,
 } from '../../generated/prisma/client.js';
+
+/**
+ * Visits that consume the plan in a period: included, not paid by a credit,
+ * and not cancelled — except late cancellations, which stay consumed.
+ */
+export function consumedIncluded(
+  seniorId: string,
+  start: Date,
+  end: Date,
+): Prisma.VisitWhereInput {
+  return {
+    seniorId,
+    kind: 'INCLUDED',
+    scheduledStart: { gte: start, lt: end },
+    creditUsed: null,
+    OR: [{ status: { not: 'CANCELLED' } }, { lateCancelFeeXof: { not: null } }],
+  };
+}
 
 export type SubscriptionWithPlan = Subscription & { plan: Plan };
 
@@ -60,16 +79,7 @@ export class SubscriptionsRepository {
   /** Included visits of the period; late-cancelled ones stay consumed. */
   countIncluded(seniorId: string, start: Date, end: Date): Promise<number> {
     return this.prisma.visit.count({
-      where: {
-        seniorId,
-        kind: 'INCLUDED',
-        scheduledStart: { gte: start, lt: end },
-        creditUsed: null,
-        OR: [
-          { status: { not: 'CANCELLED' } },
-          { lateCancelFeeXof: { not: null } },
-        ],
-      },
+      where: consumedIncluded(seniorId, start, end),
     });
   }
 

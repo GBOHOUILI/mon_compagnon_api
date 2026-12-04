@@ -63,4 +63,16 @@ export class CompanionsRepository {
       orderBy: { verifiedAt: 'asc' },
     });
   }
+
+  /** A verified, active companion with the slots a visit must fit in. */
+  findBookable(id: string) {
+    return this.prisma.companionProfile.findFirst({
+      where: {
+        id,
+        verificationStatus: 'VERIFIED',
+        user: { status: 'ACTIVE', deletedAt: null },
+      },
+      include: { availability: true },
+    });
+  }
 }
