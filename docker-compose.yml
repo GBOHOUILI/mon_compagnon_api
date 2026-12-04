@@ -19,5 +19,13 @@ services:
       POSTGRES_DB: moncompagnon_test
     ports: ['5443:5432']
     tmpfs: ['/var/lib/postgresql/data']
+  # S3-compatible object store, as in the cluster (dev and tests).
+  # Anonymous access: local use only.
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    command: server -s3 -s3.port=8333 -dir=/data
+    ports: ['8333:8333']
+    volumes: ['s3-data:/data']
 volumes:
   db-data: {}
+  s3-data: {}
