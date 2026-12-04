@@ -1,8 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/core/bootstrap.js';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
+import {
+  type MemorySmsSender,
+  SMS_SENDER,
+} from '../src/modules/auth/otp/sms.sender.js';
 
 export async function createTestApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
@@ -10,7 +15,8 @@ export async function createTestApp(): Promise<INestApplication> {
   }).compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
-  await app.init();
+  // A listening server lets a test build one request while awaiting another.
+  await app.listen(0);
   return app;
 }
 
@@ -28,4 +34,18 @@ export async function resetDatabase(app: INestApplication) {
     .map((t) => `"${t.schemaname}"."${t.tablename}"`)
     .join(', ');
   await prisma.$executeRawUnsafe(`TRUNCATE ${list} CASCADE`);
+}
+
+/** Asks the API for an SMS code and reads it from the in-memory sender. */
+export async function smsCode(
+  app: INestApplication,
+  phone: string,
+): Promise<string> {
+  await request(app.getHttpServer())
+    .post('/api/v1/auth/otp/request')
+    .send({ phone })
+    .expect(202);
+  const code = app.get<MemorySmsSender>(SMS_SENDER).lastCodeFor(phone);
+  if (!code) throw new Error(`No SMS code sent to ${phone}`);
+  return code;
 }

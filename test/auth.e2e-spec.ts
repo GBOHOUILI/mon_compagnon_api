@@ -1,7 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { normalizePhone } from '../src/core/common/phone.js';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
-import { createTestApp, resetDatabase } from './app.js';
+import { createTestApp, resetDatabase, smsCode } from './app.js';
 
 const family = {
   email: 'nadege@example.com',
@@ -21,6 +22,13 @@ const cookieMap = (res: request.Response) =>
 
 describe('auth (e2e)', () => {
   let app: INestApplication;
+  /** Adds a valid SMS code for the body's phone. */
+  const withCode = async <T extends { phone?: string }>(body: T) => ({
+    ...body,
+    code: body.phone
+      ? await smsCode(app, normalizePhone(body.phone) ?? body.phone)
+      : '000000',
+  });
   beforeAll(async () => {
     app = await createTestApp();
   });
@@ -31,7 +39,7 @@ describe('auth (e2e)', () => {
     const agent = request.agent(app.getHttpServer());
     const reg = await agent
       .post('/api/v1/auth/register')
-      .send(family)
+      .send(await withCode(family))
       .expect(201);
     expect(reg.body).toMatchObject({
       email: 'nadege@example.com',
@@ -55,7 +63,7 @@ describe('auth (e2e)', () => {
   it('remember me sets a 30-day refresh cookie', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send(family)
+      .send(await withCode(family))
       .expect(201);
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
@@ -88,11 +96,11 @@ describe('auth (e2e)', () => {
     const server = app.getHttpServer();
     await request(server)
       .post('/api/v1/auth/register')
-      .send(family)
+      .send(await withCode(family))
       .expect(201);
     await request(server)
       .post('/api/v1/auth/register')
-      .send({ ...family, email: 'NADEGE@example.com' })
+      .send(await withCode({ ...family, email: 'NADEGE@example.com' }))
       .expect(409);
   });
 
@@ -110,7 +118,7 @@ describe('auth (e2e)', () => {
     const agent = request.agent(app.getHttpServer());
     const reg = await agent
       .post('/api/v1/auth/register')
-      .send(family)
+      .send(await withCode(family))
       .expect(201);
     await agent.get(`/api/v1/users/${reg.body.id}`).expect(403);
   });
@@ -118,7 +126,7 @@ describe('auth (e2e)', () => {
   it('blocks a suspended account at login', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send(family)
+      .send(await withCode(family))
       .expect(201);
     await app.get(PrismaService).user.update({
       where: { email: family.email },
@@ -133,7 +141,7 @@ describe('auth (e2e)', () => {
   it('stores the phone in E.164 and derives the country', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({ ...family, phone: '01 97 00 00 01' })
+      .send(await withCode({ ...family, phone: '01 97 00 00 01' }))
       .expect(201);
     expect(res.body).toMatchObject({
       phone: '+2290197000001',
@@ -145,17 +153,19 @@ describe('auth (e2e)', () => {
     const server = app.getHttpServer();
     const paris = await request(server)
       .post('/api/v1/auth/register')
-      .send({ ...family, phone: '+33612345678' })
+      .send(await withCode({ ...family, phone: '+33612345678' }))
       .expect(201);
     expect(paris.body.countryCode).toBeNull();
     const declared = await request(server)
       .post('/api/v1/auth/register')
-      .send({
-        ...family,
-        email: 'autre@example.com',
-        phone: '+33612345679',
-        countryCode: 'FR',
-      })
+      .send(
+        await withCode({
+          ...family,
+          email: 'autre@example.com',
+          phone: '+33612345679',
+          countryCode: 'FR',
+        }),
+      )
       .expect(201);
     expect(declared.body.countryCode).toBe('FR');
   });
@@ -176,12 +186,14 @@ describe('auth (e2e)', () => {
   it('allows a phone-only account without email or password', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
-      .send({
-        phone: '+2290197000002',
-        firstName: 'Koffi',
-        lastName: 'A.',
-        role: 'FAMILY',
-      })
+      .send(
+        await withCode({
+          phone: '+2290197000002',
+          firstName: 'Koffi',
+          lastName: 'A.',
+          role: 'FAMILY',
+        }),
+      )
       .expect(201);
     expect(res.body.email).toBeNull();
   });
@@ -198,11 +210,11 @@ describe('auth (e2e)', () => {
     const server = app.getHttpServer();
     await request(server)
       .post('/api/v1/auth/register')
-      .send(family)
+      .send(await withCode(family))
       .expect(201);
     const res = await request(server)
       .post('/api/v1/auth/register')
-      .send({ ...family, email: 'autre@example.com' })
+      .send(await withCode({ ...family, email: 'autre@example.com' }))
       .expect(409);
     expect(res.body.message).toBe('Phone already registered');
   });

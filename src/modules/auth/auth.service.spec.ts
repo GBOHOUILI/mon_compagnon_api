@@ -3,6 +3,7 @@ import * as argon2 from 'argon2';
 import { Role, type User } from '../../generated/prisma/client.js';
 import type { UsersService } from '../users/users.service.js';
 import { AuthService } from './auth.service.js';
+import type { OtpService } from './otp/otp.service.js';
 import type { AccessTokenService } from './tokens/access-token.service.js';
 import type { RefreshTokenService } from './tokens/refresh-token.service.js';
 
@@ -41,10 +42,12 @@ async function setup(status: User['status'] = 'ACTIVE') {
     revokeFamilyOf: vi.fn(async () => undefined),
   };
   const verify = vi.mocked(argon2.verify);
+  const otp = { verify: vi.fn(async () => true) };
   const service = new AuthService(
     users as unknown as UsersService,
     access as unknown as AccessTokenService,
     refresh as unknown as RefreshTokenService,
+    otp as unknown as OtpService,
   );
   return { service, users, refresh, verify };
 }
@@ -54,6 +57,7 @@ describe('AuthService', () => {
     const { service, users } = await setup();
     await service.register({
       phone: '+2290197000000',
+      code: '123456',
       email: 'a@b.c',
       password: '12345678',
       firstName: 'A',

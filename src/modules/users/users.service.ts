@@ -10,6 +10,7 @@ export interface NewUser {
   lastName: string;
   role: Role;
   passwordHash?: string;
+  phoneVerifiedAt?: Date;
 }
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();

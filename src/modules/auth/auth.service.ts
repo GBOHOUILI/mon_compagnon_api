@@ -7,7 +7,9 @@ import * as argon2 from 'argon2';
 import type { User } from '../../generated/prisma/client.js';
 import { UsersService } from '../users/users.service.js';
 import type { LoginDto } from './dto/login.dto.js';
+import type { OtpLoginDto } from './dto/otp-login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
+import { OtpService } from './otp/otp.service.js';
 import { AccessTokenService } from './tokens/access-token.service.js';
 import {
   type IssuedRefreshToken,
@@ -21,6 +23,7 @@ export interface Session {
 }
 
 const INVALID = 'Invalid email or password';
+const INVALID_CODE = 'Invalid or expired code';
 // Verified when the email is unknown, so both paths cost the same time.
 const DUMMY_HASH = argon2.hash('timing-equaliser', { type: argon2.argon2id });
 
@@ -30,14 +33,22 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly accessTokens: AccessTokenService,
     private readonly refreshTokens: RefreshTokenService,
+    private readonly otp: OtpService,
   ) {}
 
+  /** The code proves the phone before anything else, so a 409 never tells a stranger which numbers exist. */
   async register(dto: RegisterDto, userAgent?: string): Promise<Session> {
-    const { password, ...profile } = dto;
+    const { password, code, ...profile } = dto;
+    if (!(await this.otp.verify(dto.phone, code)))
+      throw new UnauthorizedException(INVALID_CODE);
     const passwordHash = password
       ? await argon2.hash(password, { type: argon2.argon2id })
       : undefined;
-    const user = await this.users.create({ ...profile, passwordHash });
+    const user = await this.users.create({
+      ...profile,
+      passwordHash,
+      phoneVerifiedAt: new Date(),
+    });
     return this.openSession(user, false, userAgent);
   }
 
@@ -48,6 +59,15 @@ export class AuthService {
       dto.password,
     );
     if (!user || !valid) throw new UnauthorizedException(INVALID);
+    if (user.status !== 'ACTIVE')
+      throw new ForbiddenException('Account suspended');
+    return this.openSession(user, dto.remember ?? false, userAgent);
+  }
+
+  async loginWithPhone(dto: OtpLoginDto, userAgent?: string): Promise<Session> {
+    const valid = await this.otp.verify(dto.phone, dto.code);
+    const user = valid ? await this.users.findByPhone(dto.phone) : null;
+    if (!user) throw new UnauthorizedException(INVALID_CODE);
     if (user.status !== 'ACTIVE')
       throw new ForbiddenException('Account suspended');
     return this.openSession(user, dto.remember ?? false, userAgent);

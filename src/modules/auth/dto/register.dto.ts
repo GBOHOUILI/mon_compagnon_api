@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsPhone, NormalizePhone } from '../../../core/common/phone.js';
 import { Trim } from '../../../core/common/trim.transform.js';
+import { SmsCode } from './sms-code.js';
 import {
   IsEmail,
   IsIn,
@@ -25,6 +26,7 @@ export class RegisterDto {
   @NormalizePhone()
   @IsPhone()
   phone: string;
+  @SmsCode() code: string;
   @ApiProperty({ required: false })
   @IsOptional()
   @Trim()
