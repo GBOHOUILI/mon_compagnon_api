@@ -4,11 +4,14 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { type Env, validateEnv } from './core/config/env.js';
 import { CryptoModule } from './core/crypto/crypto.module.js';
+import { StorageModule } from './core/storage/storage.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { CompanionsModule } from './modules/companions/companions.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { SeniorsModule } from './modules/seniors/seniors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
@@ -24,11 +27,14 @@ import { UsersModule } from './modules/users/users.module.js';
     }),
     PrismaModule,
     CryptoModule,
+    StorageModule,
     HealthModule,
     AuditModule,
     UsersModule,
     AdminModule,
     AuthModule,
+    SeniorsModule,
+    CompanionsModule,
   ],
   // Registered before AuthModule's guard: throttling runs first.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

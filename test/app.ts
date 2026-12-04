@@ -5,7 +5,9 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/core/bootstrap.js';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
-import type { Role } from '../src/generated/prisma/client.js';
+import type { AdminPermission, Role } from '../src/generated/prisma/client.js';
+import { AdminGrantsService } from '../src/modules/admin/admin-grants.service.js';
+import { totpCode } from '../src/modules/auth/mfa/totp.js';
 import {
   type MemorySmsSender,
   SMS_SENDER,
@@ -72,4 +74,55 @@ export async function createAdmin(
       ...overrides,
     },
   });
+}
+
+let phoneCounter = 0;
+
+/** Registers a user by phone code and returns a signed-in agent with the user's id. */
+export async function signUp(
+  app: INestApplication,
+  role: 'FAMILY' | 'SENIOR' | 'COMPANION',
+  firstName = role.toLowerCase(),
+) {
+  phoneCounter += 1;
+  const phone = `+22901${String(70000000 + phoneCounter).padStart(8, '0')}`;
+  const agent = request.agent(app.getHttpServer());
+  const res = await agent
+    .post('/api/v1/auth/register')
+    .send({
+      phone,
+      code: await smsCode(app, phone),
+      firstName,
+      lastName: 'Test',
+      role,
+    })
+    .expect(201);
+  return { agent, id: res.body.id as string, phone };
+}
+
+let adminCounter = 0;
+
+/** Creates an admin with the given permissions, signed in with TOTP enabled. */
+export async function adminAgent(
+  app: INestApplication,
+  permissions: AdminPermission[],
+) {
+  adminCounter += 1;
+  const email = `ops${adminCounter}@example.com`;
+  const admin = await createAdmin(app, {
+    email,
+    phone: `+22901${String(60000000 + adminCounter).padStart(8, '0')}`,
+  });
+  await app.get(AdminGrantsService).replace(admin.id, permissions, admin.id);
+  const agent = request.agent(app.getHttpServer());
+  await agent
+    .post('/api/v1/auth/login')
+    .send({ email, password: ADMIN_PASSWORD })
+    .expect(200);
+  const { body } = await agent.post('/api/v1/auth/mfa/setup').expect(201);
+  await agent
+    .post('/api/v1/auth/mfa/enable')
+    .send({ code: totpCode(body.secret, new Date()) })
+    .expect(200);
+  return { agent, id: admin.id };
 }
