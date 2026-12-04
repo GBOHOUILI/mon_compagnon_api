@@ -7,12 +7,20 @@ import { CircleService } from './circle.service.js';
 import { InvitationsController } from './invitations.controller.js';
 import { InvitationsRepository } from './invitations.repository.js';
 import { InvitationsService } from './invitations.service.js';
+import { MedicationsController } from './medications.controller.js';
+import { MedicationsRepository } from './medications.repository.js';
+import { MedicationsService } from './medications.service.js';
 import { SeniorsController } from './seniors.controller.js';
 import { SeniorsRepository } from './seniors.repository.js';
 import { SeniorsService } from './seniors.service.js';
 
 @Module({
-  controllers: [SeniorsController, CircleController, InvitationsController],
+  controllers: [
+    SeniorsController,
+    CircleController,
+    InvitationsController,
+    MedicationsController,
+  ],
   providers: [
     SeniorsService,
     SeniorsRepository,
@@ -21,6 +29,8 @@ import { SeniorsService } from './seniors.service.js';
     CircleRepository,
     InvitationsService,
     InvitationsRepository,
+    MedicationsService,
+    MedicationsRepository,
     { provide: CLOCK, useValue: () => new Date() },
   ],
   exports: [CircleAccess],
