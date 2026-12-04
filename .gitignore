@@ -7,3 +7,4 @@ src/generated/
 .DS_Store
 *.tsbuildinfo
 /storage
+/deploy/compose.env

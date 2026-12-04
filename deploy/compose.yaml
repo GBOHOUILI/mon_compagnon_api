@@ -1,0 +1,57 @@
+# The whole platform on one machine, from the Docker images:
+#   docker compose -f deploy/compose.yaml --env-file deploy/compose.env up --build
+# Site on http://localhost:3080 (the API is reached through it, on /api/v1).
+name: moncompagnon-stack
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: moncompagnon
+      POSTGRES_PASSWORD: moncompagnon
+      POSTGRES_DB: moncompagnon
+    volumes: ['db:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U moncompagnon']
+      interval: 2s
+      retries: 15
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    command: server -s3 -s3.port=8333 -dir=/data
+    volumes: ['s3:/data']
+  migrate:
+    build: { context: .., target: migrate }
+    environment: &db
+      DATABASE_URL: postgresql://moncompagnon:moncompagnon@db:5432/moncompagnon
+    depends_on: { db: { condition: service_healthy } }
+  api:
+    build: { context: .., target: runtime }
+    environment:
+      <<: *db
+      # "production" needs the WhatsApp sender, not written yet.
+      NODE_ENV: development
+      FRONT_ORIGIN: http://localhost:3080
+      SMS_PROVIDER: console
+      STORAGE_PROVIDER: s3
+      S3_ENDPOINT: http://s3:8333
+      S3_REGION: us-east-1
+      S3_BUCKET: moncompagnon
+      S3_ACCESS_KEY_ID: local
+      S3_SECRET_ACCESS_KEY: local
+      S3_FORCE_PATH_STYLE: 'true'
+      S3_CREATE_BUCKET: 'true'
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY}
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+      OTP_PEPPER: ${OTP_PEPPER}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_started }
+  web:
+    build: { context: ../../Mon Companon Web }
+    environment:
+      API_URL: http://api:4000
+    ports: ['3080:3000']
+    depends_on: [api]
+volumes:
+  db: {}
+  s3: {}
