@@ -35,8 +35,16 @@ describe('companion missions (e2e)', () => {
     const after = await c.get('/api/v1/companions/me/visits').expect(200);
     expect(after.body[0]).toMatchObject({
       status: 'CONFIRMED',
+      wellbeingCheck: false,
       senior: { address: 'Rue 12.345, maison bleue' },
     });
+  });
+
+  it('tells the companion when a wellbeing check is expected', async () => {
+    const { c, holder, seniorId } = await setup();
+    await holder.agent.put(`/api/v1/seniors/${seniorId}/consents/WELLBEING`).expect(204);
+    const { body } = await c.get('/api/v1/companions/me/visits').expect(200);
+    expect(body[0].wellbeingCheck).toBe(true);
   });
 
   it("refuses another companion's visit with 404", async () => {

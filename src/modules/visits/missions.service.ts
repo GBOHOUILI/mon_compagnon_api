@@ -34,7 +34,15 @@ export class MissionsService {
 
   async list(userId: string, query: ListVisitsQuery) {
     const { id } = await this.companions.require(userId);
-    return (await this.missions.list(id, query)).map((m) => this.view(m));
+    const rows = await this.missions.list(id, query);
+    const seniors = [...new Set(rows.map((m) => m.seniorId))];
+    const consented = new Set<string>();
+    for (const s of seniors)
+      if (await this.consents.isActive(s, 'WELLBEING')) consented.add(s);
+    return rows.map((m) => ({
+      ...this.view(m),
+      wellbeingCheck: consented.has(m.seniorId),
+    }));
   }
 
   async accept(visitId: string, userId: string) {
