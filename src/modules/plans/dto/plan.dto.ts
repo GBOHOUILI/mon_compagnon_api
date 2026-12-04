@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsEnum,
   IsInt,
   IsNotEmpty,
   IsString,
@@ -8,6 +9,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { SubscriptionStatus } from '../../../generated/prisma/client.js';
 
 export class CreatePlanDto {
   @ApiProperty({ example: 'STANDARD_2027' })
@@ -34,4 +36,10 @@ export class ChoosePlanDto {
   @IsString()
   @IsNotEmpty()
   planCode: string;
+}
+
+export class SubscriptionsQuery {
+  @ApiProperty({ enum: SubscriptionStatus })
+  @IsEnum(SubscriptionStatus)
+  status: SubscriptionStatus;
 }

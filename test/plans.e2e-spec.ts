@@ -115,6 +115,56 @@ describe('plans and subscriptions (e2e)', () => {
     await holder.agent.put(base).send({ planCode: 'GOLD' }).expect(404);
   });
 
+  it('lists every plan to the super admin, inactive ones too', async () => {
+    const sa = await adminAgent(app, [], 'SUPER_ADMIN');
+    const { body: plans } = await sa.agent.get('/api/v1/plans').expect(200);
+    await sa.agent
+      .patch(`/api/v1/admin/plans/${plans[0].id}`)
+      .send({ active: false })
+      .expect(200);
+    const { body } = await sa.agent.get('/api/v1/admin/plans').expect(200);
+    expect(body.map((p: { code: string }) => p.code)).toEqual([
+      'STANDARD_2026',
+      'PREMIUM_2026',
+    ]);
+    expect(body[0].active).toBe(false);
+    const ops = await adminAgent(app, ['OPS', 'FINANCE']);
+    await ops.agent.get('/api/v1/admin/plans').expect(403);
+  });
+
+  it('lists subscriptions waiting for finance, with the senior and plan', async () => {
+    const { holder, seniorId } = await familyCircle(app);
+    await holder.agent
+      .put(`/api/v1/seniors/${seniorId}/subscription`)
+      .send({ planCode: 'STANDARD_2026' })
+      .expect(200);
+    const ops = await adminAgent(app, ['OPS']);
+    await ops.agent
+      .get('/api/v1/admin/subscriptions?status=PENDING')
+      .expect(403);
+    const finance = await adminAgent(app, ['FINANCE']);
+    const { body } = await finance.agent
+      .get('/api/v1/admin/subscriptions?status=PENDING')
+      .expect(200);
+    expect(body).toHaveLength(1);
+    expect(body[0]).toMatchObject({
+      status: 'PENDING',
+      plan: { code: 'STANDARD_2026', priceXof: 22000 },
+      senior: { id: seniorId },
+    });
+    expect(body[0].senior.firstName).toBeTruthy();
+    await finance.agent
+      .post(`/api/v1/admin/subscriptions/${body[0].id}/activate`)
+      .expect(200);
+    const { body: after } = await finance.agent
+      .get('/api/v1/admin/subscriptions?status=PENDING')
+      .expect(200);
+    expect(after).toHaveLength(0);
+    await finance.agent
+      .get('/api/v1/admin/subscriptions?status=NOPE')
+      .expect(400);
+  });
+
   it('answers null when there is no subscription', async () => {
     const { holder, seniorId } = await familyCircle(app);
     const res = await holder.agent
