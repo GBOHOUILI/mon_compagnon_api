@@ -10,6 +10,7 @@ import { AdminModule } from './modules/admin/admin.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { SeniorsModule } from './modules/seniors/seniors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
@@ -31,6 +32,7 @@ import { UsersModule } from './modules/users/users.module.js';
     UsersModule,
     AdminModule,
     AuthModule,
+    SeniorsModule,
   ],
   // Registered before AuthModule's guard: throttling runs first.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -1,0 +1,94 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { FieldCipher } from '../../core/crypto/field-cipher.js';
+import type {
+  CircleRole,
+  SeniorProfile,
+} from '../../generated/prisma/client.js';
+import { CircleAccess } from './circle-access.service.js';
+import type { CreateSeniorDto } from './dto/create-senior.dto.js';
+import type { SeniorResponseDto } from './dto/senior-response.dto.js';
+import type { UpdateSeniorDto } from './dto/update-senior.dto.js';
+import { SeniorsRepository } from './seniors.repository.js';
+
+@Injectable()
+export class SeniorsService {
+  constructor(
+    private readonly seniors: SeniorsRepository,
+    private readonly access: CircleAccess,
+    private readonly cipher: FieldCipher,
+  ) {}
+
+  async create(
+    dto: CreateSeniorDto,
+    holderId: string,
+  ): Promise<SeniorResponseDto> {
+    const senior = await this.seniors.createWithCircle(
+      this.toColumns(dto) as CreateColumns,
+      holderId,
+    );
+    return this.toResponse(senior, 'HOLDER');
+  }
+
+  async list(userId: string): Promise<SeniorResponseDto[]> {
+    const rows = await this.seniors.listForUser(userId);
+    return rows.map(({ senior, role }) => this.toResponse(senior, role));
+  }
+
+  async get(id: string, userId: string): Promise<SeniorResponseDto> {
+    const { role } = await this.access.require(id, userId);
+    return this.toResponse(await this.load(id), role);
+  }
+
+  async update(
+    id: string,
+    dto: UpdateSeniorDto,
+    userId: string,
+  ): Promise<SeniorResponseDto> {
+    await this.access.require(id, userId, { holder: true });
+    const senior = await this.seniors.update(id, this.toColumns(dto));
+    return this.toResponse(senior, 'HOLDER');
+  }
+
+  private async load(id: string): Promise<SeniorProfile> {
+    const senior = await this.seniors.findById(id);
+    if (!senior) throw new NotFoundException('Senior not found');
+    return senior;
+  }
+
+  /** Maps plain DTO fields to columns, encrypting the sensitive ones; absent fields stay absent. */
+  private toColumns(dto: UpdateSeniorDto) {
+    const { address, allergies, notes, ...plain } = dto;
+    const enc = (v: string | undefined) =>
+      v === undefined ? undefined : v === '' ? null : this.cipher.encrypt(v);
+    return {
+      ...plain,
+      addressEnc: enc(address),
+      allergiesEnc: enc(allergies),
+      notesEnc: enc(notes),
+    };
+  }
+
+  private toResponse(s: SeniorProfile, myRole: CircleRole): SeniorResponseDto {
+    const dec = (v: Uint8Array | null) => (v ? this.cipher.decrypt(v) : null);
+    return {
+      id: s.id,
+      firstName: s.firstName,
+      lastName: s.lastName,
+      birthYear: s.birthYear,
+      city: s.city,
+      district: s.district,
+      address: dec(s.addressEnc),
+      language: s.language,
+      interests: s.interests,
+      allergies: dec(s.allergiesEnc),
+      notes: dec(s.notesEnc),
+      emergencyName: s.emergencyName,
+      emergencyPhone: s.emergencyPhone,
+      monthlySpendCapXof: s.monthlySpendCapXof,
+      hasAccount: s.userId !== null,
+      myRole,
+    };
+  }
+}
+
+type CreateColumns = Parameters<SeniorsRepository['createWithCircle']>[0];

@@ -73,3 +73,27 @@ export async function createAdmin(
     },
   });
 }
+
+let phoneCounter = 0;
+
+/** Registers a user by phone code and returns a signed-in agent with the user's id. */
+export async function signUp(
+  app: INestApplication,
+  role: 'FAMILY' | 'SENIOR' | 'COMPANION',
+  firstName = role.toLowerCase(),
+) {
+  phoneCounter += 1;
+  const phone = `+22901${String(70000000 + phoneCounter).padStart(8, '0')}`;
+  const agent = request.agent(app.getHttpServer());
+  const res = await agent
+    .post('/api/v1/auth/register')
+    .send({
+      phone,
+      code: await smsCode(app, phone),
+      firstName,
+      lastName: 'Test',
+      role,
+    })
+    .expect(201);
+  return { agent, id: res.body.id as string, phone };
+}
