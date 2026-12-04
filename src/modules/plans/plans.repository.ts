@@ -13,6 +13,10 @@ export class PlansRepository {
     });
   }
 
+  listAll(): Promise<Plan[]> {
+    return this.prisma.plan.findMany({ orderBy: { priceXof: 'asc' } });
+  }
+
   findActiveByCode(code: string): Promise<Plan | null> {
     return this.prisma.plan.findFirst({ where: { code, active: true } });
   }

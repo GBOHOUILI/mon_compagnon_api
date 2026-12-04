@@ -4,6 +4,7 @@ import type {
   Plan,
   Prisma,
   Subscription,
+  SubscriptionStatus,
   VisitCredit,
 } from '../../generated/prisma/client.js';
 
@@ -35,6 +36,24 @@ export class SubscriptionsRepository {
     return this.prisma.subscription.findUnique({
       where: { seniorId },
       include: { plan: true },
+    });
+  }
+
+  listByStatus(status: SubscriptionStatus) {
+    return this.prisma.subscription.findMany({
+      where: { status },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        status: true,
+        currentPeriodStart: true,
+        currentPeriodEnd: true,
+        createdAt: true,
+        plan: { select: { code: true, name: true, priceXof: true } },
+        senior: {
+          select: { id: true, firstName: true, lastName: true, city: true },
+        },
+      },
     });
   }
 

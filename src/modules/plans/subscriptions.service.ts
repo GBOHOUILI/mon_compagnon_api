@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CLOCK, type Clock } from '../../core/common/clock.js';
-import type { VisitCredit } from '../../generated/prisma/client.js';
+import type {
+  SubscriptionStatus,
+  VisitCredit,
+} from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
 import { PlansRepository } from './plans.repository.js';
@@ -60,6 +63,10 @@ export class SubscriptionsService {
       visitsLeft: left,
       credits: credits.map((c) => ({ id: c.id, expiresAt: c.expiresAt })),
     };
+  }
+
+  listByStatus(status: SubscriptionStatus) {
+    return this.subscriptions.listByStatus(status);
   }
 
   async activate(id: string, actorId: string) {

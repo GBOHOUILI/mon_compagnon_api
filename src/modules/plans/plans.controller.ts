@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -22,6 +23,7 @@ import {
   ChoosePlanDto,
   CreatePlanDto,
   SetPlanActiveDto,
+  SubscriptionsQuery,
 } from './dto/plan.dto.js';
 import { PlansService } from './plans.service.js';
 import { SubscriptionsService } from './subscriptions.service.js';
@@ -56,6 +58,12 @@ export class PlansController {
   }
 
   @Roles(Role.SUPER_ADMIN)
+  @Get('admin/plans')
+  listAll() {
+    return this.plans.listAll();
+  }
+
+  @Roles(Role.SUPER_ADMIN)
   @Post('admin/plans')
   create(@Body() dto: CreatePlanDto, @CurrentUser() actor: AuthUser) {
     return this.plans.create(dto, actor.id);
@@ -68,6 +76,12 @@ export class PlansController {
     @Body() dto: SetPlanActiveDto,
   ) {
     return this.plans.setActive(id, dto.active);
+  }
+
+  @RequirePermission(AdminPermission.FINANCE)
+  @Get('admin/subscriptions')
+  subscriptionsByStatus(@Query() query: SubscriptionsQuery) {
+    return this.subscriptions.listByStatus(query.status);
   }
 
   @RequirePermission(AdminPermission.FINANCE)

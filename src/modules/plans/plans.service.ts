@@ -19,6 +19,10 @@ export class PlansService {
     return this.plans.listActive();
   }
 
+  listAll(): Promise<Plan[]> {
+    return this.plans.listAll();
+  }
+
   async create(dto: CreatePlanDto, actorId: string): Promise<Plan> {
     try {
       const plan = await this.plans.create(dto);
