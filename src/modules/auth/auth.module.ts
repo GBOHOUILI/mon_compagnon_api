@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { CLOCK } from '../../core/common/clock.js';
 import { type Env, pem } from '../../core/config/env.js';
+import { AdminModule } from '../admin/admin.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
@@ -26,6 +27,7 @@ const ISSUER = 'mon-compagnon-api';
 @Module({
   imports: [
     UsersModule,
+    AdminModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({

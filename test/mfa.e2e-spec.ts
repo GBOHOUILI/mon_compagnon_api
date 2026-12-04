@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { AdminGrantsService } from '../src/modules/admin/admin-grants.service.js';
 import { totpCode } from '../src/modules/auth/mfa/totp.js';
+import { AdminPermission } from '../src/generated/prisma/client.js';
 import {
   ADMIN_PASSWORD,
   createAdmin,
@@ -41,7 +43,11 @@ describe('admin MFA (e2e)', () => {
   });
   beforeEach(async () => {
     await resetDatabase(app);
-    await createAdmin(app);
+    const admin = await createAdmin(app);
+    // GET /users/:id is the SUPPORT route these tests use as "any admin route".
+    await app
+      .get(AdminGrantsService)
+      .replace(admin.id, [AdminPermission.SUPPORT], admin.id);
     targetId = (
       await createAdmin(app, {
         email: 'other@example.com',
