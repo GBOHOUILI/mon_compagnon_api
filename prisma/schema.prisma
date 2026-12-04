@@ -7,7 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  schemas  = ["identity", "ops"]
+  schemas  = ["identity", "ops", "care"]
 }
 
 enum Role {
@@ -38,27 +38,30 @@ enum UserStatus {
 }
 
 model User {
-  id              String         @id @default(uuid()) @db.Uuid
-  email           String?        @unique
-  phone           String         @unique
-  phoneVerifiedAt DateTime?      @map("phone_verified_at")
-  countryCode     String?        @map("country_code")
-  firstName       String         @map("first_name")
-  lastName        String         @map("last_name")
-  role            Role
-  status          UserStatus     @default(ACTIVE)
-  passwordHash    String?        @map("password_hash")
-  totpSecretEnc   Bytes?         @map("totp_secret_enc")
-  totpEnabledAt   DateTime?      @map("totp_enabled_at")
-  totpLastStep    Int?           @map("totp_last_step")
+  id               String            @id @default(uuid()) @db.Uuid
+  email            String?           @unique
+  phone            String            @unique
+  phoneVerifiedAt  DateTime?         @map("phone_verified_at")
+  countryCode      String?           @map("country_code")
+  firstName        String            @map("first_name")
+  lastName         String            @map("last_name")
+  role             Role
+  status           UserStatus        @default(ACTIVE)
+  passwordHash     String?           @map("password_hash")
+  totpSecretEnc    Bytes?            @map("totp_secret_enc")
+  totpEnabledAt    DateTime?         @map("totp_enabled_at")
+  totpLastStep     Int?              @map("totp_last_step")
   // Consecutive wrong TOTP codes; 5 lock the account for 15 minutes.
-  totpFailedCount Int            @default(0) @map("totp_failed_count")
-  totpLockedUntil DateTime?      @map("totp_locked_until")
-  deletedAt       DateTime?      @map("deleted_at")
-  createdAt       DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
-  refreshTokens   RefreshToken[]
-  adminGrants     AdminGrant[]
+  totpFailedCount  Int               @default(0) @map("totp_failed_count")
+  totpLockedUntil  DateTime?         @map("totp_locked_until")
+  deletedAt        DateTime?         @map("deleted_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+  refreshTokens    RefreshToken[]
+  adminGrants      AdminGrant[]
+  seniorProfile    SeniorProfile?
+  circleMembers    CircleMember[]
+  companionProfile CompanionProfile?
 
   @@map("users")
   @@schema("identity")
@@ -123,4 +126,207 @@ model AuditLog {
   @@index([entity, entityId])
   @@map("audit_logs")
   @@schema("ops")
+}
+
+// ---------- care ----------
+
+model SeniorProfile {
+  id                 String       @id @default(uuid()) @db.Uuid
+  userId             String?      @unique @map("user_id") @db.Uuid
+  user               User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  firstName          String       @map("first_name")
+  lastName           String       @map("last_name")
+  birthYear          Int?         @map("birth_year")
+  city               String
+  district           String?
+  addressEnc         Bytes?       @map("address_enc")
+  language           String       @default("fr")
+  interests          String?
+  allergiesEnc       Bytes?       @map("allergies_enc")
+  notesEnc           Bytes?       @map("notes_enc")
+  emergencyName      String?      @map("emergency_name")
+  emergencyPhone     String?      @map("emergency_phone")
+  monthlySpendCapXof Int          @default(0) @map("monthly_spend_cap_xof")
+  deletedAt          DateTime?    @map("deleted_at")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+  circle             CareCircle?
+  medications        Medication[]
+
+  @@map("senior_profiles")
+  @@schema("care")
+}
+
+enum ShareMode {
+  EQUAL
+  FIXED
+  FREE
+
+  @@schema("care")
+}
+
+enum CircleRole {
+  HOLDER
+  MEMBER
+  SENIOR
+
+  @@schema("care")
+}
+
+enum MemberStatus {
+  INVITED
+  ACTIVE
+  LEFT
+
+  @@schema("care")
+}
+
+model CareCircle {
+  id          String             @id @default(uuid()) @db.Uuid
+  seniorId    String             @unique @map("senior_id") @db.Uuid
+  senior      SeniorProfile      @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  holderId    String             @map("holder_id") @db.Uuid
+  shareMode   ShareMode          @default(EQUAL) @map("share_mode")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  members     CircleMember[]
+  invitations CircleInvitation[]
+
+  @@map("care_circles")
+  @@schema("care")
+}
+
+model CircleMember {
+  id              String       @id @default(uuid()) @db.Uuid
+  circleId        String       @map("circle_id") @db.Uuid
+  circle          CareCircle   @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  userId          String       @map("user_id") @db.Uuid
+  user            User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role            CircleRole
+  status          MemberStatus @default(ACTIVE)
+  fixedShareXof   Int?         @map("fixed_share_xof")
+  canSeeWellbeing Boolean      @default(true) @map("can_see_wellbeing")
+  joinedAt        DateTime     @default(now()) @map("joined_at")
+
+  @@unique([circleId, userId])
+  @@index([userId])
+  @@map("circle_members")
+  @@schema("care")
+}
+
+model CircleInvitation {
+  id         String     @id @default(uuid()) @db.Uuid
+  circleId   String     @map("circle_id") @db.Uuid
+  circle     CareCircle @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  invitedBy  String     @map("invited_by") @db.Uuid
+  role       CircleRole
+  contact    String
+  tokenHash  String     @unique @map("token_hash")
+  expiresAt  DateTime   @map("expires_at")
+  acceptedAt DateTime?  @map("accepted_at")
+  acceptedBy String?    @map("accepted_by") @db.Uuid
+  revokedAt  DateTime?  @map("revoked_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@map("circle_invitations")
+  @@schema("care")
+}
+
+enum VerificationStatus {
+  INCOMPLETE
+  PENDING
+  VERIFIED
+  REJECTED
+  SUSPENDED
+
+  @@schema("care")
+}
+
+enum DocumentType {
+  ID_CARD
+  PROOF_OF_ADDRESS
+  CRIMINAL_RECORD
+  CV
+  REFERENCE
+  PHOTO
+
+  @@schema("care")
+}
+
+enum DocumentStatus {
+  RECEIVED
+  ACCEPTED
+  REJECTED
+
+  @@schema("care")
+}
+
+model CompanionProfile {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  userId             String                 @unique @map("user_id") @db.Uuid
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  city               String
+  district           String?
+  languages          String[]
+  bio                String?
+  momoNumberEnc      Bytes?                 @map("momo_number_enc")
+  momoOperator       String?                @map("momo_operator")
+  verificationStatus VerificationStatus     @default(INCOMPLETE) @map("verification_status")
+  verifiedAt         DateTime?              @map("verified_at")
+  verifiedBy         String?                @map("verified_by") @db.Uuid
+  rejectReason       String?                @map("reject_reason")
+  createdAt          DateTime               @default(now()) @map("created_at")
+  updatedAt          DateTime               @updatedAt @map("updated_at")
+  documents          VerificationDocument[]
+  availability       AvailabilitySlot[]
+
+  @@map("companion_profiles")
+  @@schema("care")
+}
+
+model VerificationDocument {
+  id           String           @id @default(uuid()) @db.Uuid
+  companionId  String           @map("companion_id") @db.Uuid
+  companion    CompanionProfile @relation(fields: [companionId], references: [id], onDelete: Cascade)
+  type         DocumentType
+  storageKey   String           @map("storage_key")
+  contentType  String           @map("content_type")
+  sizeBytes    Int              @map("size_bytes")
+  status       DocumentStatus   @default(RECEIVED)
+  reviewedBy   String?          @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime?        @map("reviewed_at")
+  rejectReason String?          @map("reject_reason")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  @@index([companionId])
+  @@map("verification_documents")
+  @@schema("care")
+}
+
+model AvailabilitySlot {
+  id          String           @id @default(uuid()) @db.Uuid
+  companionId String           @map("companion_id") @db.Uuid
+  companion   CompanionProfile @relation(fields: [companionId], references: [id], onDelete: Cascade)
+  weekday     Int
+  startMin    Int              @map("start_min")
+  endMin      Int              @map("end_min")
+
+  @@index([companionId])
+  @@map("availability_slots")
+  @@schema("care")
+}
+
+model Medication {
+  id              String        @id @default(uuid()) @db.Uuid
+  seniorId        String        @map("senior_id") @db.Uuid
+  senior          SeniorProfile @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  nameEnc         Bytes         @map("name_enc")
+  instructionsEnc Bytes?        @map("instructions_enc")
+  times           String[]
+  active          Boolean       @default(true)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  @@index([seniorId])
+  @@map("medications")
+  @@schema("care")
 }
