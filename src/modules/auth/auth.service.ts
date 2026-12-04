@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import type { User } from '../../generated/prisma/client.js';
+import { ReferralsService } from '../referrals/referrals.service.js';
 import { UsersService } from '../users/users.service.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { OtpLoginDto } from './dto/otp-login.dto.js';
@@ -44,11 +45,16 @@ export class AuthService {
     private readonly accessTokens: AccessTokenService,
     private readonly refreshTokens: RefreshTokenService,
     private readonly otp: OtpService,
+    private readonly referrals: ReferralsService,
   ) {}
 
   /** The code proves the phone before anything else, so a 409 never tells a stranger which numbers exist. */
-  async register(dto: RegisterDto, userAgent?: string): Promise<Session> {
-    const { password, code, ...profile } = dto;
+  async register(
+    dto: RegisterDto,
+    userAgent?: string,
+    ip?: string,
+  ): Promise<Session> {
+    const { password, code, referralCode, ...profile } = dto;
     if (!(await this.otp.verify(dto.phone, code)))
       throw new UnauthorizedException(INVALID_CODE);
     const passwordHash = password
@@ -59,6 +65,7 @@ export class AuthService {
       passwordHash,
       phoneVerifiedAt: new Date(),
     });
+    await this.referrals.attachQuietly(user.id, referralCode, ip);
     return this.openSession(user, false, userAgent);
   }
 

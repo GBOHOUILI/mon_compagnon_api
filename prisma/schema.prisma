@@ -7,7 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  schemas  = ["identity", "ops", "care"]
+  schemas  = ["identity", "ops", "care", "visits", "growth"]
 }
 
 enum Role {
@@ -16,6 +16,7 @@ enum Role {
   COMPANION
   ADMIN
   SUPER_ADMIN
+  AFFILIATE
 
   @@schema("identity")
 }
@@ -26,6 +27,7 @@ enum AdminPermission {
   ADS
   MODERATION
   SUPPORT
+  MARKETING
 
   @@schema("identity")
 }
@@ -62,6 +64,9 @@ model User {
   seniorProfile    SeniorProfile?
   circleMembers    CircleMember[]
   companionProfile CompanionProfile?
+  referralCode     ReferralCode?
+  sponsoredBy      Referral?         @relation("referred")
+  referrals        Referral[]        @relation("referrer")
 
   @@map("users")
   @@schema("identity")
@@ -131,27 +136,29 @@ model AuditLog {
 // ---------- care ----------
 
 model SeniorProfile {
-  id                 String       @id @default(uuid()) @db.Uuid
-  userId             String?      @unique @map("user_id") @db.Uuid
-  user               User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  firstName          String       @map("first_name")
-  lastName           String       @map("last_name")
-  birthYear          Int?         @map("birth_year")
+  id                 String        @id @default(uuid()) @db.Uuid
+  userId             String?       @unique @map("user_id") @db.Uuid
+  user               User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  firstName          String        @map("first_name")
+  lastName           String        @map("last_name")
+  birthYear          Int?          @map("birth_year")
   city               String
   district           String?
-  addressEnc         Bytes?       @map("address_enc")
-  language           String       @default("fr")
+  addressEnc         Bytes?        @map("address_enc")
+  language           String        @default("fr")
   interests          String?
-  allergiesEnc       Bytes?       @map("allergies_enc")
-  notesEnc           Bytes?       @map("notes_enc")
-  emergencyName      String?      @map("emergency_name")
-  emergencyPhone     String?      @map("emergency_phone")
-  monthlySpendCapXof Int          @default(0) @map("monthly_spend_cap_xof")
-  deletedAt          DateTime?    @map("deleted_at")
-  createdAt          DateTime     @default(now()) @map("created_at")
-  updatedAt          DateTime     @updatedAt @map("updated_at")
+  allergiesEnc       Bytes?        @map("allergies_enc")
+  notesEnc           Bytes?        @map("notes_enc")
+  emergencyName      String?       @map("emergency_name")
+  emergencyPhone     String?       @map("emergency_phone")
+  monthlySpendCapXof Int           @default(0) @map("monthly_spend_cap_xof")
+  deletedAt          DateTime?     @map("deleted_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
   circle             CareCircle?
   medications        Medication[]
+  visits             Visit[]
+  subscription       Subscription?
 
   @@map("senior_profiles")
   @@schema("care")
@@ -278,6 +285,7 @@ model CompanionProfile {
   updatedAt          DateTime               @updatedAt @map("updated_at")
   documents          VerificationDocument[]
   availability       AvailabilitySlot[]
+  visits             Visit[]
 
   @@map("companion_profiles")
   @@schema("care")
@@ -329,4 +337,344 @@ model Medication {
   @@index([seniorId])
   @@map("medications")
   @@schema("care")
+}
+
+// ---------- ops: consents and settings ----------
+
+enum ConsentType {
+  PHOTOS
+  WELLBEING
+  AD_TARGETING
+  MARKETING_PIXEL
+  SENIOR_PURCHASES
+
+  @@schema("ops")
+}
+
+model Consent {
+  id        String      @id @default(uuid()) @db.Uuid
+  // A user or a senior profile, depending on the type.
+  subjectId String      @map("subject_id") @db.Uuid
+  type      ConsentType
+  grantedBy String      @map("granted_by") @db.Uuid
+  grantedAt DateTime    @default(now()) @map("granted_at")
+  revokedAt DateTime?   @map("revoked_at")
+
+  @@index([subjectId, type])
+  @@map("consents")
+  @@schema("ops")
+}
+
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedBy String   @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+  @@schema("ops")
+}
+
+// ---------- visits ----------
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  HOLDER_CALLED
+  SUSPENDED
+  CANCELLED
+
+  @@schema("visits")
+}
+
+enum VisitKind {
+  INCLUDED
+  EXTRA
+
+  @@schema("visits")
+}
+
+enum VisitStatus {
+  PLANNED
+  CONFIRMED
+  IN_PROGRESS
+  DONE
+  CANCELLED
+  NO_SHOW
+
+  @@schema("visits")
+}
+
+model Plan {
+  id               String         @id @default(uuid()) @db.Uuid
+  code             String         @unique
+  name             String
+  priceXof         Int            @map("price_xof")
+  visitsIncluded   Int            @map("visits_included")
+  visitMinutes     Int            @default(120) @map("visit_minutes")
+  companionFeeXof  Int            @map("companion_fee_xof")
+  wellbeingHistory Boolean        @default(false) @map("wellbeing_history")
+  active           Boolean        @default(true)
+  createdAt        DateTime       @default(now()) @map("created_at")
+  subscriptions    Subscription[]
+
+  @@map("plans")
+  @@schema("visits")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  seniorId           String             @unique @map("senior_id") @db.Uuid
+  senior             SeniorProfile      @relation(fields: [seniorId], references: [id], onDelete: Restrict)
+  circleId           String             @map("circle_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  plan               Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  status             SubscriptionStatus @default(PENDING)
+  currentPeriodStart DateTime?          @map("current_period_start")
+  currentPeriodEnd   DateTime?          @map("current_period_end")
+  activatedBy        String?            @map("activated_by") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  visits             Visit[]
+
+  @@map("subscriptions")
+  @@schema("visits")
+}
+
+model Visit {
+  id                          String           @id @default(uuid()) @db.Uuid
+  seniorId                    String           @map("senior_id") @db.Uuid
+  senior                      SeniorProfile    @relation(fields: [seniorId], references: [id], onDelete: Restrict)
+  companionId                 String           @map("companion_id") @db.Uuid
+  companion                   CompanionProfile @relation(fields: [companionId], references: [id], onDelete: Restrict)
+  subscriptionId              String?          @map("subscription_id") @db.Uuid
+  subscription                Subscription?    @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  kind                        VisitKind
+  status                      VisitStatus      @default(PLANNED)
+  scheduledStart              DateTime         @map("scheduled_start")
+  scheduledEnd                DateTime         @map("scheduled_end")
+  activity                    String?
+  requestedBy                 String           @map("requested_by") @db.Uuid
+  checkInAt                   DateTime?        @map("check_in_at")
+  checkOutAt                  DateTime?        @map("check_out_at")
+  cancelledBy                 String?          @map("cancelled_by") @db.Uuid
+  cancelReason                String?          @map("cancel_reason")
+  lateCancelFeeXof            Int?             @map("late_cancel_fee_xof")
+  lateCancelCompanionShareXof Int?             @map("late_cancel_companion_share_xof")
+  createdAt                   DateTime         @default(now()) @map("created_at")
+  updatedAt                   DateTime         @updatedAt @map("updated_at")
+  report                      VisitReport?
+  wellbeingCheck              WellbeingCheck?
+  creditSource                VisitCredit?     @relation("creditSource")
+  creditUsed                  VisitCredit?     @relation("creditUsed")
+
+  @@index([companionId, scheduledStart])
+  @@index([seniorId, scheduledStart])
+  @@map("visits")
+  @@schema("visits")
+}
+
+model VisitCredit {
+  id            String   @id @default(uuid()) @db.Uuid
+  circleId      String   @map("circle_id") @db.Uuid
+  sourceVisitId String   @unique @map("source_visit_id") @db.Uuid
+  sourceVisit   Visit    @relation("creditSource", fields: [sourceVisitId], references: [id], onDelete: Restrict)
+  usedByVisitId String?  @unique @map("used_by_visit_id") @db.Uuid
+  usedByVisit   Visit?   @relation("creditUsed", fields: [usedByVisitId], references: [id], onDelete: SetNull)
+  expiresAt     DateTime @map("expires_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([circleId])
+  @@map("visit_credits")
+  @@schema("visits")
+}
+
+model VisitReport {
+  id        String   @id @default(uuid()) @db.Uuid
+  visitId   String   @unique @map("visit_id") @db.Uuid
+  visit     Visit    @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  textEnc   Bytes    @map("text_enc")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("visit_reports")
+  @@schema("visits")
+}
+
+model WellbeingCheck {
+  id        String           @id @default(uuid()) @db.Uuid
+  visitId   String           @unique @map("visit_id") @db.Uuid
+  visit     Visit            @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  seniorId  String           @map("senior_id") @db.Uuid
+  appetite  Int
+  mood      Int
+  mobility  Int
+  memory    Int
+  home      Int
+  medsStock Int              @map("meds_stock")
+  urgent    Boolean          @default(false)
+  noteEnc   Bytes?           @map("note_enc")
+  createdAt DateTime         @default(now()) @map("created_at")
+  alerts    WellbeingAlert[]
+
+  @@index([seniorId, createdAt])
+  @@map("wellbeing_checks")
+  @@schema("visits")
+}
+
+enum AlertRule {
+  URGENT
+  TWO_DROPS
+  SHARP_DROP
+
+  @@schema("visits")
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+
+  @@schema("visits")
+}
+
+model WellbeingAlert {
+  id             String         @id @default(uuid()) @db.Uuid
+  seniorId       String         @map("senior_id") @db.Uuid
+  checkId        String         @map("check_id") @db.Uuid
+  check          WellbeingCheck @relation(fields: [checkId], references: [id], onDelete: Restrict)
+  indicator      String?
+  rule           AlertRule
+  status         AlertStatus    @default(OPEN)
+  handledBy      String?        @map("handled_by") @db.Uuid
+  resolutionNote String?        @map("resolution_note")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  @@index([seniorId, createdAt])
+  @@index([status])
+  @@map("wellbeing_alerts")
+  @@schema("visits")
+}
+
+// ---------- growth: referrals ----------
+
+enum ReferralCodeKind {
+  PERSONAL
+  CAMPAIGN
+
+  @@schema("growth")
+}
+
+enum ReferralStatus {
+  PENDING
+  QUALIFIED
+  REWARDED
+  REJECTED
+
+  @@schema("growth")
+}
+
+enum RewardKind {
+  CREDIT
+  CASH
+
+  @@schema("growth")
+}
+
+enum RewardStatus {
+  HELD
+  AVAILABLE
+  PAID
+  CANCELLED
+
+  @@schema("growth")
+}
+
+enum QualifyRule {
+  FIRST_PAID_VISIT
+  COMPANION_VISITS
+
+  @@schema("growth")
+}
+
+/// Reward rules; never edited once used: a new program replaces it.
+model ReferralProgram {
+  id                    String           @id @default(uuid()) @db.Uuid
+  code                  String           @unique
+  referrerRole          Role             @map("referrer_role")
+  referredRole          Role             @map("referred_role")
+  rewardKind            RewardKind       @map("reward_kind")
+  referrerRewardXof     Int              @default(0) @map("referrer_reward_xof")
+  referredDiscountXof   Int              @default(0) @map("referred_discount_xof")
+  commissionPercent     Int?             @map("commission_percent")
+  commissionMonths      Int?             @map("commission_months")
+  qualifyRule           QualifyRule      @map("qualify_rule")
+  qualifyCount          Int              @default(1) @map("qualify_count")
+  holdDays              Int              @default(14) @map("hold_days")
+  monthlyCapPerReferrer Int              @map("monthly_cap_per_referrer")
+  active                Boolean          @default(true)
+  createdAt             DateTime         @default(now()) @map("created_at")
+  rewards               ReferralReward[]
+
+  @@map("referral_programs")
+  @@schema("growth")
+}
+
+model ReferralCode {
+  id        String           @id @default(uuid()) @db.Uuid
+  code      String           @unique
+  kind      ReferralCodeKind
+  ownerId   String?          @unique @map("owner_id") @db.Uuid
+  owner     User?            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  label     String?
+  active    Boolean          @default(true)
+  createdBy String?          @map("created_by") @db.Uuid
+  createdAt DateTime         @default(now()) @map("created_at")
+  referrals Referral[]
+
+  @@map("referral_codes")
+  @@schema("growth")
+}
+
+model Referral {
+  id           String           @id @default(uuid()) @db.Uuid
+  codeId       String           @map("code_id") @db.Uuid
+  code         ReferralCode     @relation(fields: [codeId], references: [id], onDelete: Restrict)
+  referrerId   String?          @map("referrer_id") @db.Uuid
+  referrer     User?            @relation("referrer", fields: [referrerId], references: [id], onDelete: Restrict)
+  // One sponsor per person, forever.
+  referredId   String           @unique @map("referred_id") @db.Uuid
+  referred     User             @relation("referred", fields: [referredId], references: [id], onDelete: Restrict)
+  status       ReferralStatus   @default(PENDING)
+  rejectReason String?          @map("reject_reason")
+  ipHash       String?          @map("ip_hash")
+  qualifiedAt  DateTime?        @map("qualified_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  rewards      ReferralReward[]
+
+  @@index([referrerId])
+  @@map("referrals")
+  @@schema("growth")
+}
+
+/// Filled by billing (lot 1d): ledger transaction and payout ids.
+model ReferralReward {
+  id                  String          @id @default(uuid()) @db.Uuid
+  referralId          String          @map("referral_id") @db.Uuid
+  referral            Referral        @relation(fields: [referralId], references: [id], onDelete: Restrict)
+  beneficiaryId       String          @map("beneficiary_id") @db.Uuid
+  programId           String          @map("program_id") @db.Uuid
+  program             ReferralProgram @relation(fields: [programId], references: [id], onDelete: Restrict)
+  kind                RewardKind
+  amountXof           Int             @map("amount_xof")
+  status              RewardStatus    @default(HELD)
+  availableAt         DateTime?       @map("available_at")
+  ledgerTransactionId String?         @map("ledger_transaction_id") @db.Uuid
+  payoutId            String?         @map("payout_id") @db.Uuid
+  approvedBy          String?         @map("approved_by") @db.Uuid
+  createdAt           DateTime        @default(now()) @map("created_at")
+
+  @@index([beneficiaryId])
+  @@map("referral_rewards")
+  @@schema("growth")
 }

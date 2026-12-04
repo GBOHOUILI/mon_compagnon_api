@@ -103,7 +103,7 @@ Erreurs, toujours au même format :
 ### Équipe : rôles, permissions, double authentification
 
 - `ADMIN` reçoit des permissions par métier : `OPS`, `FINANCE`, `ADS`,
-  `MODERATION`, `SUPPORT` (`@RequirePermission(...)`), relues en base à chaque
+  `MODERATION`, `SUPPORT`, `MARKETING` (`@RequirePermission(...)`), relues en base à chaque
   requête. `SUPER_ADMIN` a toutes les permissions.
 - Un `SUPER_ADMIN` se crée uniquement par `pnpm admin:create-super` ; l'API ne
   crée que des `ADMIN` (`POST /admin/admins`, super admin seulement).
@@ -169,3 +169,43 @@ SHA-256 du jeton est stockée.
 
 **Fichiers :** stockés chiffrés sur le disque local (`STORAGE_DIR`) en attendant
 un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=local`.
+
+## Visites et signal précoce (`visits`)
+
+- **Formules** (`GET /plans`) : créées par le super admin, jamais modifiées
+  (on crée une nouvelle formule). Le titulaire en choisit une
+  (`PUT /seniors/:id/subscription`) ; elle reste `PENDING` jusqu'à
+  l'activation par un admin `FINANCE` (paiement hors application tant que le
+  lot facturation n'existe pas).
+- **Réservation** (`POST /seniors/:id/visits`, titulaire ou membre) :
+  abonnement actif, accompagnant vérifié, créneau dans ses disponibilités
+  (heure du Bénin, UTC+1), au moins 12 h avant, au plus 60 jours. Visites
+  incluses d'abord, puis crédit de visite, sinon 409. Le chevauchement est
+  refusé par PostgreSQL (contraintes d'exclusion), même pour deux demandes
+  simultanées.
+- **Accompagnant** : `GET /companions/me/visits`, `accept`, `decline`,
+  `check-in` (30 min avant le début au plus tôt), `complete` (compte rendu
+  et signal précoce, dans une seule transaction). L'adresse n'est visible
+  qu'une fois la visite acceptée.
+- **Annulation** (`POST /visits/:id/cancel`) : moins de 24 h avant une visite
+  confirmée, l'amende est enregistrée sur la visite (prélevée par la
+  facturation) et la visite devient un crédit valable 90 jours.
+- **Signal précoce** : seulement avec le consentement `WELLBEING`
+  (`PUT /seniors/:id/consents/WELLBEING`, titulaire ou senior). Règles
+  `URGENT`, `SHARP_DROP`, `TWO_DROPS`. L'urgence part toujours ; l'historique
+  et les alertes de tendance sont réservés aux formules avec historique.
+  L'équipe `OPS` traite les alertes (`/admin/alerts`).
+- **Réglages** (`/admin/settings`, super admin) : délais et montants
+  ci-dessus, modifiables sans déploiement.
+
+## Parrainage (`growth`)
+
+- Chaque compte a un code personnel (`GET /referrals/me`, lien
+  `/?ref=CODE`). Le code envoyé à l'inscription (`referralCode`) rattache le
+  nouveau compte à son parrain : un seul parrain, définitif ; un code inconnu
+  n'empêche jamais l'inscription.
+- Rôle `AFFILIATE` (partenaires extérieurs), inscription par téléphone.
+- Permission `MARKETING` : codes de campagne sans propriétaire et programmes
+  de récompense (`/admin/referral-codes`, `/admin/referral-programs`).
+- Les récompenses (avoir, prime, commission) sont calculées et versées par
+  le lot facturation ; ce lot ne fait que les enregistrer.

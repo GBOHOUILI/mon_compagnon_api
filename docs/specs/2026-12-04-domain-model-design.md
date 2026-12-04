@@ -41,6 +41,9 @@ sources de revenus sans entamer la confiance des familles.
   non retirable pour le reste.
 - La rémunération des accompagnants peut être revue à la baisse : décision
   dans le chantier documents et coûts.
+- **Affiliation de tous les côtés** (2026-12-04) : toute personne peut en
+  amener une autre (famille, senior, accompagnant, affilié extérieur), un seul
+  niveau, récompenses selon le bénéficiaire (voir section 5 bis).
 
 ### Objectifs
 
@@ -105,6 +108,7 @@ schéma.
 | `care` | seniors, circles, companions | profil senior, cercle familial, accompagnants, vérifications, disponibilités, médicaments |
 | `visits` | plans, visits, wellbeing | formules, abonnements, visites, comptes rendus, photos, signal précoce, avis |
 | `billing` | payments, ledger, payouts | paiements, cagnotte, échéances, journal comptable, versements |
+| `growth` | referrals | programmes, codes et parrainages, récompenses |
 | `ads` | ads | annonceurs, campagnes, créations, statistiques |
 | `ops` | notifications, messaging, disputes, audit, consents | notifications, messagerie, litiges, SOS, journal d'audit, consentements |
 
@@ -224,6 +228,42 @@ la règle « pas d'accès direct » est une règle de code (repository par modul
 - Commission plateforme : portée par la formule (prix − rémunération
   accompagnant) et par un réglage `extraVisitPlatformFeeXof` pour les visites
   sup, modifiable par le super admin.
+
+## Section 5 bis — Affiliation (décidée le 2026-12-04)
+
+- **Qui parraine** : tout compte (famille, senior, accompagnant) et un
+  nouveau rôle `AFFILIATE` (pharmacie, paroisse, association de la diaspora,
+  influenceur), inscrit par téléphone comme les autres. L'équipe crée aussi
+  des **codes de campagne** (`EGLISE-AKPAKPA`) sans propriétaire.
+- **Code et lien** : un code personnel par compte, lien `/?ref=CODE` gardé
+  30 jours dans le navigateur, rattaché à l'inscription. **Premier parrain
+  gagnant, définitif** : une personne n'a qu'un parrain (`Referral.referredId`
+  unique). Un code invalide n'empêche jamais l'inscription.
+- **Un seul niveau** : le parrain du parrain ne touche rien (pas de
+  cascade, assimilable à une vente pyramidale).
+- **Récompenses selon le bénéficiaire** :
+  - famille ou senior : **avoir non retirable** sur la cagnotte (contrainte
+    BCEAO du wallet mixte) ;
+  - accompagnant : **prime en argent** ajoutée au versement hebdomadaire ;
+  - affilié : **commission** en pourcentage des premiers mois payés, versée
+    en Mobile Money ;
+  - la personne amenée : **remise de bienvenue** (parrainage double).
+- **Déclencheurs** (rien à l'inscription) : famille amenée → premier paiement
+  réussi **et** première visite `DONE` ; accompagnant amené → `VERIFIED` puis
+  5 visites `DONE`. Puis **14 jours de rétention** avant disponibilité.
+- **Garde-fous** : pas d'auto-parrainage (même personne, même cercle), plafond
+  mensuel par parrain, gros montants validés par un admin `MARKETING`
+  (nouvelle permission).
+- **Montants en base** : `ReferralProgram` versionné comme `Plan` (on crée un
+  nouveau programme, on ne modifie pas un programme utilisé) ; valeurs
+  décidées dans le chantier coûts.
+- **Comptabilité** : chaque récompense passe par le journal (avoir sur
+  `CIRCLE_POT`, dette `AFFILIATE_PAYABLE` / `COMPANION_PAYABLE`, contrepartie
+  sur un compte `MARKETING_EXPENSE`).
+- **Découpage** : modèles, codes et capture à l'inscription en **1c** ;
+  qualification, récompenses, journal et versements en **1d**.
+- Schéma Postgres `growth` : `ReferralProgram`, `ReferralCode`, `Referral`,
+  `ReferralReward`.
 
 ## Section 6 — Régie publicitaire (lot 2)
 

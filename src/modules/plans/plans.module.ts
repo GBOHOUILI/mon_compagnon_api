@@ -1,0 +1,22 @@
+import { Module } from '@nestjs/common';
+import { CLOCK } from '../../core/common/clock.js';
+import { SeniorsModule } from '../seniors/seniors.module.js';
+import { PlansController } from './plans.controller.js';
+import { PlansRepository } from './plans.repository.js';
+import { PlansService } from './plans.service.js';
+import { SubscriptionsRepository } from './subscriptions.repository.js';
+import { SubscriptionsService } from './subscriptions.service.js';
+
+@Module({
+  imports: [SeniorsModule],
+  controllers: [PlansController],
+  providers: [
+    PlansService,
+    PlansRepository,
+    SubscriptionsService,
+    SubscriptionsRepository,
+    { provide: CLOCK, useValue: () => new Date() },
+  ],
+  exports: [SubscriptionsService],
+})
+export class PlansModule {}

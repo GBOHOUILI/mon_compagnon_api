@@ -2,6 +2,7 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { Role, type User } from '../../generated/prisma/client.js';
 import type { UsersService } from '../users/users.service.js';
+import type { ReferralsService } from '../referrals/referrals.service.js';
 import { AuthService } from './auth.service.js';
 import type { OtpService } from './otp/otp.service.js';
 import type { AccessTokenService } from './tokens/access-token.service.js';
@@ -48,6 +49,9 @@ async function setup(status: User['status'] = 'ACTIVE') {
     access as unknown as AccessTokenService,
     refresh as unknown as RefreshTokenService,
     otp as unknown as OtpService,
+    {
+      attachQuietly: vi.fn(async () => undefined),
+    } as unknown as ReferralsService,
   );
   return { service, users, refresh, verify };
 }

@@ -4,7 +4,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
-import type { DocumentType } from '../../generated/prisma/client.js';
+import type {
+  AvailabilitySlot,
+  DocumentType,
+} from '../../generated/prisma/client.js';
 import {
   type CompanionWithDocs,
   CompanionsRepository,
@@ -105,6 +108,13 @@ export class CompanionsService {
       languages: c.languages,
       bio: c.bio,
     }));
+  }
+
+  async bookable(
+    id: string,
+  ): Promise<{ id: string; slots: AvailabilitySlot[] } | null> {
+    const c = await this.companions.findBookable(id);
+    return c && { id: c.id, slots: c.availability };
   }
 
   async require(userId: string): Promise<CompanionWithDocs> {

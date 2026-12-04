@@ -1,0 +1,92 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type {
+  Prisma,
+  ReferralCode,
+  ReferralProgram,
+} from '../../generated/prisma/client.js';
+
+@Injectable()
+export class ReferralsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  codeOf(ownerId: string): Promise<ReferralCode | null> {
+    return this.prisma.referralCode.findUnique({ where: { ownerId } });
+  }
+
+  createCode(
+    data: Prisma.ReferralCodeUncheckedCreateInput,
+  ): Promise<ReferralCode> {
+    return this.prisma.referralCode.create({ data });
+  }
+
+  activeCode(code: string): Promise<ReferralCode | null> {
+    return this.prisma.referralCode.findFirst({
+      where: { code, active: true },
+    });
+  }
+
+  /** The first sponsor wins: a second attach for the same person is ignored. */
+  async attach(data: Prisma.ReferralCreateManyInput): Promise<void> {
+    await this.prisma.referral.createMany({
+      data: [data],
+      skipDuplicates: true,
+    });
+  }
+
+  referralsOf(referrerId: string) {
+    return this.prisma.referral.findMany({
+      where: { referrerId },
+      include: {
+        referred: { select: { firstName: true, lastName: true, role: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  campaignCodes() {
+    return this.prisma.referralCode.findMany({
+      where: { kind: 'CAMPAIGN' },
+      include: { _count: { select: { referrals: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async setCodeActive(
+    id: string,
+    active: boolean,
+  ): Promise<ReferralCode | null> {
+    const { count } = await this.prisma.referralCode.updateMany({
+      where: { id, kind: 'CAMPAIGN' },
+      data: { active },
+    });
+    return count
+      ? this.prisma.referralCode.findUnique({ where: { id } })
+      : null;
+  }
+
+  createProgram(
+    data: Prisma.ReferralProgramCreateInput,
+  ): Promise<ReferralProgram> {
+    return this.prisma.referralProgram.create({ data });
+  }
+
+  programs(): Promise<ReferralProgram[]> {
+    return this.prisma.referralProgram.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async setProgramActive(
+    id: string,
+    active: boolean,
+  ): Promise<ReferralProgram | null> {
+    const { count } = await this.prisma.referralProgram.updateMany({
+      where: { id },
+      data: { active },
+    });
+    return count
+      ? this.prisma.referralProgram.findUnique({ where: { id } })
+      : null;
+  }
+}

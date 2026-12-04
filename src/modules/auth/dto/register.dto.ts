@@ -19,6 +19,7 @@ export const SELF_SERVICE_ROLES = [
   Role.FAMILY,
   Role.SENIOR,
   Role.COMPANION,
+  Role.AFFILIATE,
 ] as const;
 
 export class RegisterDto {
@@ -54,4 +55,12 @@ export class RegisterDto {
   @ApiProperty({ enum: SELF_SERVICE_ROLES })
   @IsIn(SELF_SERVICE_ROLES)
   role: (typeof SELF_SERVICE_ROLES)[number];
+  @ApiProperty({
+    required: false,
+    description: 'Code of whoever brought the user',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  referralCode?: string;
 }
