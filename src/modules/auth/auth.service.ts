@@ -22,6 +22,16 @@ export interface Session {
   refreshToken: IssuedRefreshToken;
 }
 
+/** Password was right but the admin must still pass TOTP. */
+export interface MfaChallenge {
+  mfaRequired: true;
+  userId: string;
+  remember: boolean;
+}
+
+const isAdmin = (user: Pick<User, 'role'>) =>
+  user.role === 'ADMIN' || user.role === 'SUPER_ADMIN';
+
 const INVALID = 'Invalid email or password';
 const INVALID_CODE = 'Invalid or expired code';
 // Verified when the email is unknown, so both paths cost the same time.
@@ -52,7 +62,10 @@ export class AuthService {
     return this.openSession(user, false, userAgent);
   }
 
-  async login(dto: LoginDto, userAgent?: string): Promise<Session> {
+  async login(
+    dto: LoginDto,
+    userAgent?: string,
+  ): Promise<Session | MfaChallenge> {
     const user = await this.users.findByEmail(dto.email);
     const valid = await argon2.verify(
       user?.passwordHash ?? (await DUMMY_HASH),
@@ -61,6 +74,12 @@ export class AuthService {
     if (!user || !valid) throw new UnauthorizedException(INVALID);
     if (user.status !== 'ACTIVE')
       throw new ForbiddenException('Account suspended');
+    if (isAdmin(user) && user.totpEnabledAt)
+      return {
+        mfaRequired: true,
+        userId: user.id,
+        remember: dto.remember ?? false,
+      };
     return this.openSession(user, dto.remember ?? false, userAgent);
   }
 
@@ -70,6 +89,8 @@ export class AuthService {
     if (!user) throw new UnauthorizedException(INVALID_CODE);
     if (user.status !== 'ACTIVE')
       throw new ForbiddenException('Account suspended');
+    // An SMS code alone is too weak for back-office access.
+    if (isAdmin(user)) throw new ForbiddenException('Use email and password');
     return this.openSession(user, dto.remember ?? false, userAgent);
   }
 
@@ -82,7 +103,7 @@ export class AuthService {
     }
     return {
       user,
-      accessToken: await this.accessTokens.sign(user),
+      accessToken: await this.accessTokens.sign(user, token.mfa),
       refreshToken: token,
     };
   }
@@ -91,14 +112,24 @@ export class AuthService {
     if (raw) await this.refreshTokens.revokeFamilyOf(raw);
   }
 
-  private async openSession(
+  /** For a user who just passed TOTP. */
+  openVerifiedSession(
     user: User,
     persistent: boolean,
     userAgent?: string,
   ): Promise<Session> {
+    return this.openSession(user, persistent, userAgent, true);
+  }
+
+  private async openSession(
+    user: User,
+    persistent: boolean,
+    userAgent?: string,
+    mfa = false,
+  ): Promise<Session> {
     const [accessToken, refreshToken] = await Promise.all([
-      this.accessTokens.sign(user),
-      this.refreshTokens.issue(user.id, { persistent, userAgent }),
+      this.accessTokens.sign(user, mfa),
+      this.refreshTokens.issue(user.id, { persistent, mfa, userAgent }),
     ]);
     return { user, accessToken, refreshToken };
   }

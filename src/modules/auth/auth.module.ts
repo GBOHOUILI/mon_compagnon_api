@@ -8,6 +8,8 @@ import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
+import { MfaController } from './mfa/mfa.controller.js';
+import { MfaService } from './mfa/mfa.service.js';
 import { OtpRepository } from './otp/otp.repository.js';
 import { OTP_PEPPER, OtpService } from './otp/otp.service.js';
 import {
@@ -38,13 +40,14 @@ const ISSUER = 'mon-compagnon-api';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, MfaController],
   providers: [
     AuthService,
     AccessTokenService,
     RefreshTokenService,
     RefreshTokenRepository,
     OtpService,
+    MfaService,
     OtpRepository,
     { provide: CLOCK, useValue: () => new Date() },
     {

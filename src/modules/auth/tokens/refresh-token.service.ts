@@ -12,6 +12,8 @@ export interface IssuedRefreshToken {
   token: string;
   expiresAt: Date;
   persistent: boolean;
+  /** The session passed TOTP; rotation carries it over. */
+  mfa: boolean;
 }
 
 const hash = (token: string) =>
@@ -26,7 +28,12 @@ export class RefreshTokenService {
 
   async issue(
     userId: string,
-    options: { persistent: boolean; userAgent?: string; familyId?: string },
+    options: {
+      persistent: boolean;
+      mfa?: boolean;
+      userAgent?: string;
+      familyId?: string;
+    },
   ): Promise<IssuedRefreshToken> {
     const token = randomBytes(32).toString('base64url');
     const days = options.persistent
@@ -38,10 +45,16 @@ export class RefreshTokenService {
       tokenHash: hash(token),
       familyId: options.familyId ?? randomUUID(),
       persistent: options.persistent,
+      mfa: options.mfa ?? false,
       expiresAt,
       userAgent: options.userAgent?.slice(0, 255),
     });
-    return { token, expiresAt, persistent: options.persistent };
+    return {
+      token,
+      expiresAt,
+      persistent: options.persistent,
+      mfa: options.mfa ?? false,
+    };
   }
 
   async rotate(
@@ -64,6 +77,7 @@ export class RefreshTokenService {
     }
     const token = await this.issue(row.userId, {
       persistent: row.persistent,
+      mfa: row.mfa,
       userAgent,
       familyId: row.familyId,
     });

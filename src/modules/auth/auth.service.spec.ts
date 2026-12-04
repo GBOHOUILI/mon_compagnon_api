@@ -76,7 +76,7 @@ describe('AuthService', () => {
       email: ' JULIENNE@example.com',
       password: 'correct horse',
     });
-    expect(session.accessToken).toBe('access');
+    expect(session).toMatchObject({ accessToken: 'access' });
   });
 
   it('gives the same generic error for a wrong password and an unknown email', async () => {

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { ALLOW_WITHOUT_MFA } from '../../core/common/auth/allow-without-mfa.decorator.js';
 import { IS_PUBLIC } from '../../core/common/auth/public.decorator.js';
 import { ROLES } from '../../core/common/auth/roles.decorator.js';
 import type { Role } from '../../generated/prisma/client.js';
@@ -38,6 +39,14 @@ export class AuthGuard implements CanActivate {
     if (claims.status !== 'ACTIVE')
       throw new ForbiddenException('Account suspended');
     request.user = { id: claims.sub, role: claims.role };
+
+    const isAdmin = claims.role === 'ADMIN' || claims.role === 'SUPER_ADMIN';
+    if (
+      isAdmin &&
+      !claims.mfa &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_WITHOUT_MFA, targets)
+    )
+      throw new ForbiddenException('MFA required');
 
     const roles = this.reflector.getAllAndOverride<Role[] | undefined>(
       ROLES,

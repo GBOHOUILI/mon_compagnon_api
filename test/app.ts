@@ -1,9 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import * as argon2 from 'argon2';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/core/bootstrap.js';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
+import type { Role } from '../src/generated/prisma/client.js';
 import {
   type MemorySmsSender,
   SMS_SENDER,
@@ -48,4 +50,26 @@ export async function smsCode(
   const code = app.get<MemorySmsSender>(SMS_SENDER).lastCodeFor(phone);
   if (!code) throw new Error(`No SMS code sent to ${phone}`);
   return code;
+}
+
+export const ADMIN_PASSWORD = 'admin-password-123';
+
+/** Creates an admin directly in the database (the API never self-registers one). */
+export async function createAdmin(
+  app: INestApplication,
+  overrides: Partial<{ email: string; phone: string; role: Role }> = {},
+) {
+  return app.get(PrismaService).user.create({
+    data: {
+      email: 'equipe@example.com',
+      phone: '+2290190000004',
+      firstName: 'Équipe',
+      lastName: 'Cotonou',
+      role: 'ADMIN',
+      passwordHash: await argon2.hash(ADMIN_PASSWORD, {
+        type: argon2.argon2id,
+      }),
+      ...overrides,
+    },
+  });
 }

@@ -58,4 +58,16 @@ export class UsersService {
       countryCode: countryOf(input),
     });
   }
+
+  setTotpSecret(id: string, secretEnc: Uint8Array<ArrayBuffer>): Promise<User> {
+    return this.users.update(id, { totpSecretEnc: secretEnc });
+  }
+
+  enableTotp(id: string, at: Date): Promise<User> {
+    return this.users.update(id, { totpEnabledAt: at });
+  }
+
+  recordTotpStep(id: string, step: number): Promise<boolean> {
+    return this.users.recordTotpStep(id, step);
+  }
 }

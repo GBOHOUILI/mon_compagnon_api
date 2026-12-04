@@ -21,11 +21,14 @@ import { Public } from '../../core/common/auth/public.decorator.js';
 import type { Env } from '../../core/config/env.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { UsersService } from '../users/users.service.js';
+import { AllowWithoutMfa } from '../../core/common/auth/allow-without-mfa.decorator.js';
 import {
   clearSessionCookies,
   REFRESH_COOKIE,
+  setMfaCookie,
   setSessionCookies,
 } from './auth.cookies.js';
+import { AccessTokenService } from './tokens/access-token.service.js';
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { OtpLoginDto } from './dto/otp-login.dto.js';
@@ -43,6 +46,7 @@ export class AuthController {
     private readonly users: UsersService,
     private readonly config: ConfigService<Env, true>,
     private readonly otp: OtpService,
+    private readonly accessTokens: AccessTokenService,
   ) {}
 
   /** Same answer whether or not the phone has an account, and past the hourly limit. */
@@ -91,9 +95,17 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const session = await this.auth.login(dto, req.get('user-agent'));
-    setSessionCookies(res, session, this.config);
-    return UserResponseDto.from(session.user);
+    const result = await this.auth.login(dto, req.get('user-agent'));
+    if ('mfaRequired' in result) {
+      const challenge = await this.accessTokens.signMfaChallenge(
+        result.userId,
+        result.remember,
+      );
+      setMfaCookie(res, challenge, this.config);
+      return { mfaRequired: true };
+    }
+    setSessionCookies(res, result, this.config);
+    return UserResponseDto.from(result.user);
   }
 
   @Public()
@@ -120,6 +132,7 @@ export class AuthController {
     clearSessionCookies(res, this.config);
   }
 
+  @AllowWithoutMfa()
   @Get('me')
   async me(@CurrentUser() current: AuthUser) {
     const user = await this.users.findById(current.id);

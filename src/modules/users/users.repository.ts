@@ -29,4 +29,20 @@ export class UsersRepository {
       create: data,
     });
   }
+
+  async update(id: string, data: Prisma.UserUpdateInput): Promise<User> {
+    return this.prisma.user.update({ where: { id }, data });
+  }
+
+  /** Atomic: false if this TOTP step (or a later one) was already used. */
+  async recordTotpStep(id: string, step: number): Promise<boolean> {
+    const { count } = await this.prisma.user.updateMany({
+      where: {
+        id,
+        OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }],
+      },
+      data: { totpLastStep: step },
+    });
+    return count === 1;
+  }
 }
