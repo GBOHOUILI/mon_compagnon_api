@@ -1,0 +1,24 @@
+# One domain: /api goes to the API, the rest to the site, so the session
+# cookies stay first-party. TLS by cert-manager (ClusterIssuer letsencrypt).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: moncompagnon
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: 6m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [HOST]
+      secretName: moncompagnon-tls
+  rules:
+    - host: HOST
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: api, port: { name: http } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: web, port: { name: http } } }

@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: moncompagnon
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: mon-compagnon
+resources:
+  - namespace.yaml
+  - api.yaml
+  - web.yaml
+  - ingress.yaml
+images:
+  - name: mon-compagnon-api
+    newName: ghcr.io/gbohouili/mon-compagnon-api
+    newTag: latest
+  - name: mon-compagnon-api-migrate
+    newName: ghcr.io/gbohouili/mon-compagnon-api-migrate
+    newTag: latest
+  - name: mon-compagnon-web
+    newName: ghcr.io/gbohouili/mon-compagnon-web
+    newTag: latest
