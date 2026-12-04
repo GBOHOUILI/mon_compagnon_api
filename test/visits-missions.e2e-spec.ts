@@ -47,6 +47,13 @@ describe('companion missions (e2e)', () => {
     expect(body[0].wellbeingCheck).toBe(true);
   });
 
+  it('tells the companion when check-in opens, from the setting', async () => {
+    const { c, visit } = await setup();
+    const { body } = await c.get('/api/v1/companions/me/visits').expect(200);
+    const opens = new Date(Date.parse(visit.scheduledStart) - 30 * 60_000);
+    expect(body[0].checkInFrom).toBe(opens.toISOString());
+  });
+
   it("refuses another companion's visit with 404", async () => {
     const { visit } = await setup();
     const other = await verifiedCompanion(app, 'Rachidatou');
