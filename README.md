@@ -33,6 +33,9 @@ Mot de passe commun : `MonCompagnon2026!` (variable `SEED_PASSWORD`).
 | `equipe@moncompagnon.bj`     | `+2290190000004` | ADMIN                     |
 | `superadmin@moncompagnon.bj` | `+2290190000099` | SUPER_ADMIN               |
 
+Le seed crée aussi le cercle de Mme Adjovi (Nadège titulaire, compte senior
+relié, deux médicaments) et le profil vérifié de Julienne (lun.–ven. 8 h–12 h).
+
 ## Commandes
 
 | Commande                                                                      | Rôle                                            |
@@ -134,6 +137,35 @@ Erreurs, toujours au même format :
 
 ### Données sensibles
 
-Les champs sensibles (secret TOTP aujourd'hui ; adresses, santé, Mobile Money
-dans les lots suivants) sont chiffrés en AES-256-GCM avec
-`DATA_ENCRYPTION_KEY`, jamais stockée en base.
+Les champs sensibles (secret TOTP, adresse, allergies et notes du senior,
+médicaments, numéro Mobile Money, fichiers des pièces de vérification) sont
+chiffrés en AES-256-GCM avec `DATA_ENCRYPTION_KEY`, jamais stockée en base.
+Chaque lecture des médicaments ou d'une pièce est inscrite au journal d'audit.
+
+## Accompagnement (`care`)
+
+| Route                                            | Qui                                  | Rôle                                                  |
+| ------------------------------------------------ | ------------------------------------ | ----------------------------------------------------- |
+| `POST /seniors`                                  | proche (FAMILY)                      | crée le profil ; l'auteur devient titulaire du cercle |
+| `GET /seniors`, `GET /seniors/:id`               | membres du cercle                    | profil déchiffré + `myRole`                           |
+| `PATCH /seniors/:id`                             | titulaire                            | profil, plafond de dépense mensuel du senior          |
+| `GET/PATCH /seniors/:id/circle`                  | membres / titulaire                  | mode de partage de la cagnotte                        |
+| `PATCH/DELETE /seniors/:id/members/:userId`      | titulaire (ou soi-même pour quitter) | part fixe, accès au signal précoce                    |
+| `POST/GET/DELETE /seniors/:id/invitations`       | titulaire                            | lien d'invitation (7 jours, usage unique)             |
+| `GET /invitations/:token`                        | public                               | aperçu de l'invitation                                |
+| `POST /invitations/:token/accept`                | proche ou senior connecté            | rejoint le cercle                                     |
+| `GET/POST/PATCH/DELETE /seniors/:id/medications` | proches ; le senior en lecture       | liste chiffrée, lectures auditées                     |
+| `PUT/GET /companions/me`, `…/availability`       | accompagnant                         | profil, Mobile Money masqué, semaine type             |
+| `POST/GET /companions/me/documents`              | accompagnant                         | pièces (PDF, JPEG, PNG, 5 Mo max)                     |
+| `GET /companions?city=`                          | proches, seniors                     | accompagnants vérifiés seulement                      |
+| `/admin/verifications…`                          | équipe avec `OPS`                    | file d'attente, lecture des pièces, décisions         |
+
+Quelqu'un hors du cercle reçoit `404 Senior not found`, exactement comme pour un
+identifiant inconnu.
+
+**Invitation :** le titulaire crée l'invitation et reçoit une fois le lien
+`FRONT_ORIGIN/invitation/<token>` à partager (WhatsApp, SMS). Seule l'empreinte
+SHA-256 du jeton est stockée.
+
+**Fichiers :** stockés chiffrés sur le disque local (`STORAGE_DIR`) en attendant
+un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=local`.
