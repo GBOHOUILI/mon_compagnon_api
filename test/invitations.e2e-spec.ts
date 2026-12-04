@@ -73,7 +73,7 @@ describe('circle invitations (e2e)', () => {
         b.agent.post(`/api/v1/invitations/${inv.token}/accept`),
       ])
     ).map((r) => r.status);
-    expect(codes.sort()).toEqual([200, 410]);
+    expect(codes.sort((x, y) => x - y)).toEqual([200, 410]);
   });
 
   it('expires after 7 days', async () => {
