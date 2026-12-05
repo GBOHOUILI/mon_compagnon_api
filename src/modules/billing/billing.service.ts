@@ -95,7 +95,7 @@ export class BillingService {
     return 'PAID';
   }
 
-  private async settled(cycleId: string) {
+  async settled(cycleId: string) {
     const cycle = await this.cycles.circleOf(cycleId);
     await this.audit.record({
       actorId: null,

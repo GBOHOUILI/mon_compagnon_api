@@ -136,6 +136,17 @@ export class VisitsRepository {
     });
   }
 
+  futureIds(seniorId: string, now: Date): Promise<{ id: string }[]> {
+    return this.prisma.visit.findMany({
+      where: {
+        seniorId,
+        status: { in: ['PLANNED', 'CONFIRMED'] },
+        scheduledStart: { gt: now },
+      },
+      select: { id: true },
+    });
+  }
+
   findById(id: string): Promise<Visit | null> {
     return this.prisma.visit.findUnique({ where: { id } });
   }

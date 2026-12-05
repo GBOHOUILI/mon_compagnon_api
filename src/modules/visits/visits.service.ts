@@ -10,6 +10,7 @@ import { CLOCK, type Clock } from '../../core/common/clock.js';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type { Visit } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
+import { BillingScheduler } from '../billing/billing.scheduler.js';
 import {
   CompanionsService,
   maskPhone,
@@ -64,7 +65,22 @@ export class VisitsService {
     private readonly audit: AuditService,
     private readonly cipher: FieldCipher,
     @Inject(CLOCK) private readonly now: Clock,
-  ) {}
+    scheduler: BillingScheduler,
+  ) {
+    scheduler.onSuspended(async (seniorId) => {
+      await this.cancelFuture(seniorId, 'Formule suspendue faute de paiement');
+    });
+  }
+
+  /** No fee: the family did not choose it. Extra visits give their money back. */
+  async cancelFuture(seniorId: string, reason: string): Promise<number> {
+    const visits = await this.visits.futureIds(seniorId, this.now());
+    for (const { id } of visits)
+      await this.missionsRepo.cancel(id, ['PLANNED', 'CONFIRMED'], {
+        cancelReason: reason,
+      });
+    return visits.length;
+  }
 
   async book(seniorId: string, userId: string, dto: BookVisitDto) {
     const { circleId } = await this.access.require(seniorId, userId, {

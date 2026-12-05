@@ -5,6 +5,7 @@ import { LedgerModule } from '../ledger/ledger.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { SeniorsModule } from '../seniors/seniors.module.js';
 import { BillingRepository } from './billing.repository.js';
+import { BillingScheduler } from './billing.scheduler.js';
 import { BillingService } from './billing.service.js';
 import { CyclesRepository } from './cycles.repository.js';
 import { PotController } from './pot.controller.js';
@@ -16,10 +17,11 @@ import { PotService } from './pot.service.js';
   providers: [
     PotService,
     BillingService,
+    BillingScheduler,
     BillingRepository,
     CyclesRepository,
     { provide: CLOCK, useValue: () => new Date() },
   ],
-  exports: [BillingService],
+  exports: [BillingService, BillingScheduler],
 })
 export class BillingModule {}

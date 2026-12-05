@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CLOCK } from '../../core/common/clock.js';
+import { BillingModule } from '../billing/billing.module.js';
 import { CompanionsModule } from '../companions/companions.module.js';
 import { ConsentsModule } from '../consents/consents.module.js';
 import { LedgerModule } from '../ledger/ledger.module.js';
@@ -22,6 +23,7 @@ import { VisitsService } from './visits.service.js';
     ConsentsModule,
     WellbeingModule,
     LedgerModule,
+    BillingModule,
   ],
   controllers: [VisitsController, MissionsController, VisitActionsController],
   providers: [

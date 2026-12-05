@@ -50,11 +50,19 @@ export class CyclesRepository {
           select: {
             id: true,
             circleId: true,
+            seniorId: true,
             status: true,
             currentPeriodEnd: true,
           },
         },
       },
+    });
+  }
+
+  findDue(id: string) {
+    return this.prisma.billingCycle.findUnique({
+      where: { id },
+      select: { amountDueXof: true, dueAt: true, createdAt: true },
     });
   }
 
@@ -84,6 +92,93 @@ export class CyclesRepository {
           currentPeriodEnd: period.end,
         }),
       },
+    });
+  }
+
+  /** Active subscriptions ending before `limit` with no cycle waiting. */
+  toBill(limit: Date) {
+    return this.prisma.subscription.findMany({
+      where: {
+        status: 'ACTIVE',
+        currentPeriodEnd: { lte: limit },
+        cycles: { none: { status: { in: [...WAITING] } } },
+      },
+      select: { id: true, circleId: true },
+    });
+  }
+
+  /** Re-read under the pot lock: still active, still nothing waiting. */
+  async createNextIn(
+    tx: Prisma.TransactionClient,
+    subscriptionId: string,
+    limit: Date,
+  ): Promise<boolean> {
+    const sub = await tx.subscription.findFirst({
+      where: {
+        id: subscriptionId,
+        status: 'ACTIVE',
+        currentPeriodEnd: { lte: limit },
+        cycles: { none: { status: { in: [...WAITING] } } },
+      },
+      include: { plan: { select: { priceXof: true } } },
+    });
+    if (!sub?.currentPeriodEnd) return false;
+    await tx.billingCycle.create({
+      data: {
+        subscriptionId,
+        amountDueXof: sub.plan.priceXof,
+        dueAt: sub.currentPeriodEnd,
+      },
+    });
+    return true;
+  }
+
+  waiting() {
+    return this.prisma.billingCycle.findMany({
+      where: { status: { in: [...WAITING] } },
+      select: { id: true, subscription: { select: { circleId: true } } },
+    });
+  }
+
+  async remindedIn(tx: Prisma.TransactionClient, id: string, days: number) {
+    await tx.billingCycle.update({
+      where: { id },
+      data: { lastReminderDays: days },
+    });
+  }
+
+  async holderCalledIn(
+    tx: Prisma.TransactionClient,
+    cycle: { id: string; subscriptionId: string },
+    deadline: Date,
+    period: { start: Date; end: Date },
+  ) {
+    await tx.billingCycle.update({
+      where: { id: cycle.id },
+      data: { status: 'HOLDER_CALLED', holderDeadlineAt: deadline },
+    });
+    await tx.subscription.update({
+      where: { id: cycle.subscriptionId },
+      data: {
+        status: 'HOLDER_CALLED',
+        currentPeriodStart: period.start,
+        currentPeriodEnd: period.end,
+      },
+    });
+  }
+
+  async defaultedIn(
+    tx: Prisma.TransactionClient,
+    cycle: { id: string; subscriptionId: string },
+    now: Date,
+  ) {
+    await tx.billingCycle.update({
+      where: { id: cycle.id },
+      data: { status: 'DEFAULTED', settledAt: now },
+    });
+    await tx.subscription.update({
+      where: { id: cycle.subscriptionId },
+      data: { status: 'SUSPENDED', currentPeriodEnd: now },
     });
   }
 }

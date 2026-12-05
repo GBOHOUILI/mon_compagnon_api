@@ -1,0 +1,39 @@
+import {
+  Injectable,
+  Logger,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PgBoss } from 'pg-boss';
+import type { Env } from '../../core/config/env.js';
+import { BillingScheduler } from '../billing/billing.scheduler.js';
+
+const BILLING_TICK = 'billing-tick';
+
+/** Scheduled work on pg-boss: the queue lives in Postgres, no Redis. */
+@Injectable()
+export class JobsService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger('Jobs');
+  private boss?: PgBoss;
+
+  constructor(
+    private readonly config: ConfigService<Env, true>,
+    private readonly billing: BillingScheduler,
+  ) {}
+
+  async onModuleInit() {
+    if (this.config.get('JOBS_ENABLED', { infer: true }) !== 'true') return;
+    this.boss = new PgBoss(this.config.get('DATABASE_URL', { infer: true }));
+    this.boss.on('error', (e: Error) => this.logger.error(e.message));
+    await this.boss.start();
+    await this.boss.createQueue(BILLING_TICK);
+    await this.boss.schedule(BILLING_TICK, '*/15 * * * *');
+    await this.boss.work(BILLING_TICK, () => this.billing.tick(new Date()));
+    this.logger.log('billing tick scheduled every 15 minutes');
+  }
+
+  async onApplicationShutdown() {
+    await this.boss?.stop();
+  }
+}
