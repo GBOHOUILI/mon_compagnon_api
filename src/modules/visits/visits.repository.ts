@@ -80,7 +80,11 @@ export class VisitsRepository {
           },
           orderBy: { expiresAt: 'asc' },
         });
-        if (!credit) return this.bookExtraIn(tx, input, base);
+        if (!credit) {
+          if (!inPeriod)
+            throw new ConflictException('Visit after the paid period');
+          return this.bookExtraIn(tx, input, base);
+        }
         const visit = await tx.visit.create({ data: base });
         await tx.visitCredit.update({
           where: { id: credit.id },
@@ -178,6 +182,13 @@ export class VisitsRepository {
           data: { circleId, expiresAt: creditExpiresAt, sourceVisitId: id },
         });
       const visit = await tx.visit.findUniqueOrThrow({ where: { id } });
+      if (visit.kind === 'EXTRA')
+        await this.ledger.reverseIn(
+          tx,
+          'EXTRA_VISIT',
+          id,
+          'EXTRA_VISIT_REFUND',
+        );
       const fee = data.lateCancelFeeXof;
       const share = Math.min(data.lateCancelCompanionShareXof, fee);
       if (fee > 0)

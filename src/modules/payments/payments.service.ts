@@ -27,6 +27,9 @@ export type OpenPayment = {
   idempotencyKey: string;
 };
 
+/** How long a pending payment is checked again. */
+const RECHECK_HOURS = 48;
+
 const isUniqueViolation = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
@@ -77,19 +80,40 @@ export class PaymentsService {
   }
 
   /** The webhook only says "look again": its body is never trusted. */
-  async confirmFromWebhook(partnerId: unknown, transactionId: unknown) {
+  async confirmFromWebhook(
+    partnerId: unknown,
+    transactionId: unknown,
+  ): Promise<'done' | 'retry'> {
     if (typeof partnerId !== 'string' || typeof transactionId !== 'string')
-      return;
+      return 'done';
     const payment = /^[0-9a-f-]{36}$/i.test(partnerId)
       ? await this.payments.findById(partnerId)
       : null;
     if (!payment) {
       this.logger.warn(`webhook for unknown payment ${partnerId}`);
-      return;
+      return 'done';
     }
-    await this.confirm(payment.id, transactionId).catch((e: Error) =>
-      this.logger.warn(`webhook ${payment.id}: ${e.message}`),
-    );
+    try {
+      const { pending } = await this.confirm(payment.id, transactionId);
+      return pending ? 'retry' : 'done';
+    } catch (e) {
+      // A closed payment or a reused transaction will never change: no retry.
+      if (e instanceof ConflictException || e instanceof NotFoundException) {
+        this.logger.warn(`webhook ${payment.id}: ${(e as Error).message}`);
+        return 'done';
+      }
+      this.logger.error(`webhook ${payment.id}: ${(e as Error).message}`);
+      return 'retry';
+    }
+  }
+
+  /** Pending payments that already have a transaction id: ask the provider again. */
+  async recheckPending(now: Date): Promise<void> {
+    const since = new Date(now.getTime() - RECHECK_HOURS * 3_600_000);
+    for (const p of await this.payments.pendingWithRef(since))
+      await this.confirm(p.id, p.providerRef!).catch((e: Error) =>
+        this.logger.warn(`recheck ${p.id}: ${e.message}`),
+      );
   }
 
   /** Cash received by the team: no provider to ask. */
@@ -152,10 +176,15 @@ export class PaymentsService {
           return { payment, pending: false, fresh: false };
         if (payment.status !== 'PENDING')
           throw new ConflictException('Payment already closed');
-        if (check.status === 'UNKNOWN')
-          return { payment, pending: true, fresh: false };
         if (await this.payments.usedByAnother(tx, transactionId, id))
           throw new ConflictException('Transaction already used');
+        if (check.status === 'UNKNOWN') {
+          // Kept so the scheduler can ask again; still counts for nothing.
+          const waiting = await this.payments.updateIn(tx, id, {
+            providerRef: transactionId,
+          });
+          return { payment: waiting, pending: true, fresh: false };
+        }
         if (
           check.status === 'FAILED' ||
           check.amountXof !== payment.amountXof

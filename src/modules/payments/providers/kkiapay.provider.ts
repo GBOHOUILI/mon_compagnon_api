@@ -12,6 +12,9 @@ export type KkiapayKeys = {
   sandbox: boolean;
 };
 
+/** KkiaPay statuses that end a transaction without money. */
+const FINAL_REFUSALS = ['FAILED', 'INSUFFICIENT_FUND'];
+
 type StatusReply = {
   status?: string;
   amount?: number;
@@ -64,10 +67,18 @@ export class KkiapayProvider implements PaymentProviderClient {
       this.logger.warn(`verify ${transactionId}: ${(e as Error).message}`);
       return unknown;
     }
-    if (res.status >= 500) return unknown;
+    // Only a readable 200 decides; anything else is asked again later.
+    if (res.status !== 200) return unknown;
     const body = (await res.json().catch(() => ({}))) as StatusReply;
+    const status =
+      body.status === 'SUCCESS'
+        ? 'SUCCESS'
+        : FINAL_REFUSALS.includes(body.status ?? '')
+          ? 'FAILED'
+          : 'UNKNOWN';
+    if (status === 'UNKNOWN') return unknown;
     return {
-      status: body.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
+      status,
       amountXof: Number(body.amount ?? 0),
       feesXof: Number(body.fees ?? 0),
       feePaidBy: body.feeSupportedBy === 'merchant' ? 'merchant' : 'customer',

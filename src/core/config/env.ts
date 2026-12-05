@@ -164,7 +164,19 @@ export class Env {
   @MinLength(1)
   KKIAPAY_WEBHOOK_SECRET?: string;
 
-  @IsIn(['true', 'false'])
+  /** Sandbox money is not real: production must say false. */
+  @ValidateBy({
+    name: 'isRealPaymentsInProduction',
+    validator: {
+      validate: (v: unknown, args) => {
+        const env = args?.object as Env | undefined;
+        const live =
+          env?.NODE_ENV === 'production' && env.PAYMENT_PROVIDER === 'kkiapay';
+        return v === 'false' || (v === 'true' && !live);
+      },
+      defaultMessage: () => 'must be true or false, and false in production',
+    },
+  })
   KKIAPAY_SANDBOX: 'true' | 'false' = 'true';
 
   /** Scheduled work (pg-boss); off in tests, which call the scheduler directly. */

@@ -75,7 +75,10 @@ describe('family pot (e2e)', () => {
     );
     const before = await prisma.payment.count();
     await ask(3000).expect(409);
-    expect(await prisma.payment.count()).toBe(before);
+    // A payment opened but not yet confirmed counts too.
+    await ask(1000).expect(201);
+    await ask(1500).expect(409);
+    expect(await prisma.payment.count()).toBe(before + 1);
   });
 
   it('lets finance record cash', async () => {

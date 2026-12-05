@@ -31,6 +31,17 @@ export class PaymentsRepository {
     return tx.payment.findUnique({ where: { id } });
   }
 
+  pendingWithRef(since: Date) {
+    return this.prisma.payment.findMany({
+      where: {
+        status: 'PENDING',
+        providerRef: { not: null },
+        createdAt: { gte: since },
+      },
+      select: { id: true, providerRef: true },
+    });
+  }
+
   usedByAnother(
     tx: Prisma.TransactionClient,
     providerRef: string,

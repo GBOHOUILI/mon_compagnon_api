@@ -1,9 +1,11 @@
+import { vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import type { MemorySmsSender } from '../src/modules/auth/otp/sms.sender.js';
 import { SMS_SENDER } from '../src/modules/auth/otp/sms.sender.js';
 import { BillingScheduler } from '../src/modules/billing/billing.scheduler.js';
 import { LedgerService } from '../src/modules/ledger/ledger.service.js';
+import { PAYMENT_PROVIDER } from '../src/modules/payments/providers/payment.provider.js';
 import { createTestApp, resetDatabase, signUp } from './app.js';
 import {
   familyCircle,
@@ -164,5 +166,66 @@ describe('billing scheduler (e2e)', () => {
     expect(
       await c.prisma.auditLog.count({ where: { action: 'billing.suspended' } }),
     ).toBe(1);
+  });
+
+  it('leaves a freshly chosen plan waiting for money, never calls the holder', async () => {
+    await seedPlans(app);
+    const c = await familyCircle(app);
+    await c.holder.agent
+      .put(`/api/v1/seniors/${c.seniorId}/subscription`)
+      .send({ planCode: 'STANDARD_2026' })
+      .expect(200);
+    sms.sent.length = 0;
+    await scheduler.tick(new Date(Date.now() + 10 * DAY));
+    const sub = await c.prisma.subscription.findUniqueOrThrow({
+      where: { seniorId: c.seniorId },
+    });
+    expect(sub.status).toBe('PENDING');
+    expect(sms.sent).toHaveLength(0);
+    const companion = await verifiedCompanion(app);
+    await c.holder.agent
+      .post(`/api/v1/seniors/${c.seniorId}/visits`)
+      .send({ companionId: companion.companionId, start: localSlot(2) })
+      .expect(409);
+  });
+
+  it('checks again a payment the provider could not answer', async () => {
+    const c = await running(new Date(Date.now() + 20 * DAY));
+    const { body } = await c.holder.agent
+      .post(`/api/v1/seniors/${c.seniorId}/pot/contributions`)
+      .send({ amountXof: 5000, idempotencyKey: randomUUID() })
+      .expect(201);
+    await c.holder.agent
+      .post(`/api/v1/payments/${body.paymentId}/confirm`)
+      .send({ transactionId: 'fake-UNKNOWN-5000' })
+      .expect(202);
+    const provider = app.get<{ verify: (id: string) => Promise<unknown> }>(
+      PAYMENT_PROVIDER,
+    );
+    const spy = vi.spyOn(provider, 'verify').mockResolvedValue({
+      status: 'SUCCESS',
+      amountXof: 5000,
+      feesXof: 0,
+      feePaidBy: 'customer',
+    });
+    await scheduler.tick(new Date());
+    expect(spy).toHaveBeenCalledWith('fake-UNKNOWN-5000');
+    spy.mockRestore();
+    expect(await app.get(LedgerService).potBalance(c.circleId)).toBe(5000);
+  });
+
+  it('lets a suspended family start again by choosing a plan', async () => {
+    const now = new Date();
+    const c = await running(new Date(now.getTime() - 3_600_000));
+    await scheduler.tick(now);
+    await scheduler.tick(new Date(now.getTime() + 6 * DAY));
+    expect(await c.status()).toBe('SUSPENDED');
+    await c.holder.agent
+      .put(`/api/v1/seniors/${c.seniorId}/subscription`)
+      .send({ planCode: 'STANDARD_2026' })
+      .expect(200);
+    expect(await c.status()).toBe('PENDING');
+    await contribute(c.holder.agent, c.seniorId, 22000);
+    expect(await c.status()).toBe('ACTIVE');
   });
 });

@@ -3,6 +3,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
 import { LedgerService } from '../ledger/ledger.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
 import { beninDate } from './benin-time.js';
 import { addMonth, BillingService } from './billing.service.js';
 import { BillingRepository } from './billing.repository.js';
@@ -31,6 +32,7 @@ export class BillingScheduler {
     private readonly cycles: CyclesRepository,
     private readonly circles: BillingRepository,
     private readonly billing: BillingService,
+    private readonly payments: PaymentsService,
     private readonly ledger: LedgerService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
@@ -47,6 +49,7 @@ export class BillingScheduler {
    * re-read under the circle's pot lock and leaves a trace that stops a repeat.
    */
   async tick(now: Date): Promise<void> {
+    await this.payments.recheckPending(now);
     const lead = await this.settings.get('billingLeadDays');
     const limit = new Date(now.getTime() + lead * DAY);
     for (const sub of await this.cycles.toBill(limit))
@@ -69,6 +72,8 @@ export class BillingScheduler {
         await this.ledger.lockPotIn(tx, first.subscription.circleId);
         const cycle = await this.cycles.findIn(tx, cycleId);
         if (!cycle) return { kind: 'none' };
+        // A plan not started yet waits for money: arriving money settles it.
+        if (cycle.subscription.status === 'PENDING') return { kind: 'none' };
         const balance = await this.ledger.potBalance(
           cycle.subscription.circleId,
           tx,

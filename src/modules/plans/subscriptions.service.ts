@@ -41,7 +41,11 @@ export class SubscriptionsService {
       holder: true,
     });
     const current = await this.subscriptions.findBySenior(seniorId);
-    if (current && current.status !== 'PENDING')
+    if (
+      current &&
+      current.status !== 'PENDING' &&
+      current.status !== 'SUSPENDED'
+    )
       throw new ConflictException('Change of plan comes with billing');
     const plan = await this.plans.findActiveByCode(planCode);
     if (!plan) throw new NotFoundException('Plan not found');

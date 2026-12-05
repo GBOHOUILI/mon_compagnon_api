@@ -72,13 +72,21 @@ export class BillingRepository {
     return new Map(rows.map((r) => [r.payerId, r._sum.amountXof ?? 0]));
   }
 
-  async paidSince(circleId: string, payerId: string, since: Date) {
+  /** Succeeded this month, plus payments still open since `openSince`. */
+  async committedSince(
+    circleId: string,
+    payerId: string,
+    since: Date,
+    openSince: Date,
+  ) {
     const { _sum } = await this.prisma.payment.aggregate({
       where: {
         circleId,
         payerId,
-        status: 'SUCCEEDED',
-        confirmedAt: { gte: since },
+        OR: [
+          { status: 'SUCCEEDED', confirmedAt: { gte: since } },
+          { status: 'PENDING', createdAt: { gte: openSince } },
+        ],
       },
       _sum: { amountXof: true },
     });

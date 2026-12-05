@@ -17,6 +17,8 @@ import { BillingRepository } from './billing.repository.js';
 import { shares } from './shares.js';
 
 const LAST_PAYMENTS = 20;
+// A payment opened in the last hour may still go through: it counts in the cap.
+const OPEN_PAYMENT_MS = 60 * 60 * 1000;
 
 @Injectable()
 export class PotService {
@@ -126,10 +128,12 @@ export class PotService {
     const { senior } = await this.billing.circle(circleId);
     if (senior.monthlySpendCapXof <= 0)
       throw new ForbiddenException('Senior purchases disabled');
-    const spent = await this.billing.paidSince(
+    const now = this.now();
+    const spent = await this.billing.committedSince(
       circleId,
       userId,
-      beninMonthStart(this.now()),
+      beninMonthStart(now),
+      new Date(now.getTime() - OPEN_PAYMENT_MS),
     );
     if (spent + amountXof > senior.monthlySpendCapXof)
       throw new ConflictException('Monthly cap reached');

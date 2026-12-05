@@ -67,6 +67,25 @@ describe('KkiapayProvider.verify', () => {
     );
   });
 
+  it('fails only on a final refusal, and waits on anything else', async () => {
+    vi.stubGlobal('fetch', reply({ status: 'FAILED', amount: 5000 }));
+    expect((await new KkiapayProvider(keys).verify('tx')).status).toBe(
+      'FAILED',
+    );
+    for (const [body, code] of [
+      [{ status: 'PENDING', amount: 5000 }, 200],
+      [{ status: 'TRANSACTION_NOT_FOUND' }, 200],
+      [{ status: 'SOMETHING_NEW' }, 200],
+      [{ message: 'Unauthorized' }, 401],
+      [{ message: 'Too many requests' }, 429],
+    ] as const) {
+      vi.stubGlobal('fetch', reply(body, code));
+      expect((await new KkiapayProvider(keys).verify('tx')).status).toBe(
+        'UNKNOWN',
+      );
+    }
+  });
+
   it('keeps the payment open when KkiaPay cannot be reached', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     expect((await new KkiapayProvider(keys).verify('tx')).status).toBe(
@@ -91,5 +110,6 @@ describe('FakeProvider.verify', () => {
     });
     expect((await fake.verify('fake-FAILED-5000')).status).toBe('FAILED');
     expect((await fake.verify('anything')).status).toBe('FAILED');
+    expect((await fake.verify('fake-UNKNOWN-5000')).status).toBe('UNKNOWN');
   });
 });

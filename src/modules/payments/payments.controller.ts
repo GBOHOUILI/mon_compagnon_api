@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
   Res,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -75,7 +76,12 @@ export class PaymentsController {
     const expected = this.config.get('KKIAPAY_WEBHOOK_SECRET', { infer: true });
     if (!expected || !secret || !sameSecret(secret, expected))
       throw new UnauthorizedException('Bad webhook secret');
-    await this.payments.confirmFromWebhook(body.partnerId, body.transactionId);
+    const outcome = await this.payments.confirmFromWebhook(
+      body.partnerId,
+      body.transactionId,
+    );
+    if (outcome === 'retry')
+      throw new ServiceUnavailableException('Not verified yet');
     return { received: true };
   }
 }

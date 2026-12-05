@@ -111,4 +111,34 @@ describe('extra visits and late fees (e2e)', () => {
     await prisma.subscription.updateMany({ data: { status: 'HOLDER_CALLED' } });
     await book(localSlot(2)).expect(201);
   });
+
+  it('never charges the pot for a visit after the paid period', async () => {
+    const { book, pot, prisma } = await used(5000);
+    await prisma.subscription.updateMany({
+      data: { currentPeriodEnd: new Date(Date.now() + 8 * 86_400_000) },
+    });
+    await book(localSlot(20)).expect(409);
+    expect(await pot()).toBe(5000);
+  });
+
+  it('gives an extra visit back when it is cancelled late, and charges the fee', async () => {
+    const s = await used(5000);
+    const { body: visit } = await s.book(localSlot(6)).expect(201);
+    await s.companion.agent
+      .post(`/api/v1/visits/${visit.id}/accept`)
+      .expect(200);
+    const start = new Date(Date.now() + 3 * 3_600_000);
+    await s.prisma.visit.update({
+      where: { id: visit.id },
+      data: {
+        scheduledStart: start,
+        scheduledEnd: new Date(start.getTime() + 7.2e6),
+      },
+    });
+    await s.holder.agent
+      .post(`/api/v1/visits/${visit.id}/cancel`)
+      .send({ reason: 'Imprévu' })
+      .expect(200);
+    expect(await s.pot()).toBe(5000 - 2500);
+  });
 });

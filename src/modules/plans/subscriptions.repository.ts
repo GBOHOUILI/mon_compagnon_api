@@ -65,7 +65,8 @@ export class SubscriptionsRepository {
     return this.prisma.subscription.upsert({
       where: { seniorId },
       create: { seniorId, circleId, planId },
-      update: { planId },
+      // A suspended plan starts again from PENDING, like a new one.
+      update: { planId, status: 'PENDING' },
       include: { plan: true },
     });
   }

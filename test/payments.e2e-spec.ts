@@ -113,4 +113,12 @@ describe('payments (e2e)', () => {
       'Idempotency key reused',
     );
   });
+
+  it('asks KkiaPay to send the webhook again while the answer is unknown', async () => {
+    const { payment } = await setup();
+    await webhook({
+      transactionId: 'fake-UNKNOWN-5000',
+      partnerId: payment.id,
+    }).expect(503);
+  });
 });
