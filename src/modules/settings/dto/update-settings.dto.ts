@@ -38,4 +38,19 @@ export class UpdateSettingsDto implements Partial<Settings> {
   @IsInt()
   @Min(0)
   checkInEarlyMinutes?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  billingLeadDays?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  holderGraceDays?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  extraVisitPlatformFeeXof?: number;
 }

@@ -7,6 +7,9 @@ export const SETTING_DEFAULTS = {
   visitMinLeadHours: 12,
   visitMaxAheadDays: 60,
   checkInEarlyMinutes: 30,
+  billingLeadDays: 10,
+  holderGraceDays: 5,
+  extraVisitPlatformFeeXof: 2500,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

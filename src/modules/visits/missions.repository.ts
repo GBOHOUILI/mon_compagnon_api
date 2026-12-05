@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { LedgerService } from '../ledger/ledger.service.js';
 import type {
   AlertRule,
   Prisma,
@@ -26,7 +27,10 @@ export type Mission = Prisma.VisitGetPayload<{
 
 @Injectable()
 export class MissionsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: LedgerService,
+  ) {}
 
   list(
     companionId: string,
@@ -56,7 +60,10 @@ export class MissionsRepository {
     return count ? this.prisma.visit.findUnique({ where: { id } }) : null;
   }
 
-  /** Cancels the visit and gives back the credit it used, together. */
+  /**
+   * Cancels the visit and gives back what it used, together: its credit, or
+   * for an extra visit the money the pot paid.
+   */
   async cancel(
     id: string,
     from: VisitStatus[],
@@ -72,7 +79,15 @@ export class MissionsRepository {
         where: { usedByVisitId: id },
         data: { usedByVisitId: null },
       });
-      return tx.visit.findUnique({ where: { id } });
+      const visit = await tx.visit.findUniqueOrThrow({ where: { id } });
+      if (visit.kind === 'EXTRA')
+        await this.ledger.reverseIn(
+          tx,
+          'EXTRA_VISIT',
+          id,
+          'EXTRA_VISIT_REFUND',
+        );
+      return visit;
     });
   }
 

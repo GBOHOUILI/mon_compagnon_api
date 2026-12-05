@@ -9,7 +9,8 @@ import type {
   SubscriptionStatus,
   VisitCredit,
 } from '../../generated/prisma/client.js';
-import { AuditService } from '../audit/audit.service.js';
+import { BillingService } from '../billing/billing.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
 import { PlansRepository } from './plans.repository.js';
 import {
@@ -24,19 +25,14 @@ export interface Usage {
   credits: VisitCredit[];
 }
 
-function addMonth(date: Date): Date {
-  const next = new Date(date);
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  return next;
-}
-
 @Injectable()
 export class SubscriptionsService {
   constructor(
     private readonly subscriptions: SubscriptionsRepository,
     private readonly plans: PlansRepository,
     private readonly access: CircleAccess,
-    private readonly audit: AuditService,
+    private readonly billing: BillingService,
+    private readonly settings: SettingsService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -49,7 +45,13 @@ export class SubscriptionsService {
       throw new ConflictException('Change of plan comes with billing');
     const plan = await this.plans.findActiveByCode(planCode);
     if (!plan) throw new NotFoundException('Plan not found');
-    return this.subscriptions.upsertPending(seniorId, circleId, plan.id);
+    const sub = await this.subscriptions.upsertPending(
+      seniorId,
+      circleId,
+      plan.id,
+    );
+    await this.billing.openFirstCycle(sub.id, plan.priceXof);
+    return (await this.subscriptions.findBySenior(seniorId)) ?? sub;
   }
 
   async view(seniorId: string, userId: string) {
@@ -57,8 +59,10 @@ export class SubscriptionsService {
     const usage = await this.usage(seniorId);
     if (!usage) return null;
     const { subscription, used, left, credits } = usage;
+    const fee = await this.settings.get('extraVisitPlatformFeeXof');
     return {
       ...subscription,
+      extraVisitPriceXof: subscription.plan.companionFeeXof + fee,
       visitsUsed: used,
       visitsLeft: left,
       credits: credits.map((c) => ({ id: c.id, expiresAt: c.expiresAt })),
@@ -67,26 +71,6 @@ export class SubscriptionsService {
 
   listByStatus(status: SubscriptionStatus) {
     return this.subscriptions.listByStatus(status);
-  }
-
-  async activate(id: string, actorId: string) {
-    if (!(await this.subscriptions.exists(id)))
-      throw new NotFoundException('Subscription not found');
-    const start = this.now();
-    const sub = await this.subscriptions.activate(
-      id,
-      start,
-      addMonth(start),
-      actorId,
-    );
-    if (!sub) throw new ConflictException('Subscription is not pending');
-    await this.audit.record({
-      actorId,
-      action: 'subscription.activated',
-      entity: 'subscription',
-      entityId: id,
-    });
-    return sub;
   }
 
   /** Premium-like plans show the history and the trend alerts. */
@@ -104,14 +88,16 @@ export class SubscriptionsService {
       this.now(),
     );
     const { currentPeriodStart: start, currentPeriodEnd: end } = subscription;
+    const running =
+      subscription.status === 'ACTIVE' ||
+      subscription.status === 'HOLDER_CALLED';
     const used =
-      subscription.status === 'ACTIVE' && start && end
+      running && start && end
         ? await this.subscriptions.countIncluded(seniorId, start, end)
         : 0;
-    const left =
-      subscription.status === 'ACTIVE'
-        ? Math.max(0, subscription.plan.visitsIncluded - used)
-        : 0;
+    const left = running
+      ? Math.max(0, subscription.plan.visitsIncluded - used)
+      : 0;
     return { subscription, used, left, credits };
   }
 }

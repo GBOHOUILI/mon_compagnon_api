@@ -63,6 +63,23 @@ export class LedgerRepository {
     return _sum.amountXof ?? 0;
   }
 
+  async lockPotIn(
+    tx: Prisma.TransactionClient,
+    circleId: string,
+  ): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pot:${circleId}`}))`;
+  }
+
+  entriesOf(tx: Prisma.TransactionClient, kind: string, referenceId: string) {
+    return tx.ledgerEntry.findMany({
+      where: { transaction: { kind, referenceId } },
+      select: {
+        amountXof: true,
+        account: { select: { type: true, ownerId: true } },
+      },
+    });
+  }
+
   // ON CONFLICT DO NOTHING: a concurrent creation must not abort the caller's transaction.
   private async accountIn(
     tx: Prisma.TransactionClient,

@@ -28,6 +28,37 @@ export class LedgerService {
     return this.ledger.postIn(tx, p);
   }
 
+  /**
+   * Serialises everything that spends a circle's pot (extra visits,
+   * settlement): the balance read after the lock is the one that counts.
+   */
+  lockPotIn(tx: Prisma.TransactionClient, circleId: string): Promise<void> {
+    return this.ledger.lockPotIn(tx, circleId);
+  }
+
+  /** Posts the exact opposite of an earlier posting; false when there was none. */
+  async reverseIn(
+    tx: Prisma.TransactionClient,
+    kind: string,
+    referenceId: string,
+    reversalKind: string,
+  ): Promise<boolean> {
+    const entries = await this.ledger.entriesOf(tx, kind, referenceId);
+    if (entries.length === 0) return false;
+    await this.postIn(tx, {
+      kind: reversalKind,
+      referenceId,
+      entries: entries.map((e) => ({
+        account: {
+          type: e.account.type,
+          ownerId: e.account.ownerId ?? undefined,
+        },
+        amountXof: -e.amountXof,
+      })),
+    });
+    return true;
+  }
+
   balance(ref: AccountRef, tx?: Prisma.TransactionClient): Promise<number> {
     return this.ledger.balance(ref, tx);
   }
