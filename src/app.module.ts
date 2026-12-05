@@ -18,6 +18,7 @@ import { ConsentsModule } from './modules/consents/consents.module.js';
 import { PlansModule } from './modules/plans/plans.module.js';
 import { WellbeingModule } from './modules/wellbeing/wellbeing.module.js';
 import { LedgerModule } from './modules/ledger/ledger.module.js';
+import { PaymentsModule } from './modules/payments/payments.module.js';
 import { VisitsModule } from './modules/visits/visits.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
@@ -48,6 +49,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     VisitsModule,
     WellbeingModule,
     LedgerModule,
+    PaymentsModule,
   ],
   // Registered before AuthModule's guard: throttling runs first.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

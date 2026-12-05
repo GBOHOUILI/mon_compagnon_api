@@ -1,0 +1,235 @@
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { type Payment, Prisma } from '../../generated/prisma/client.js';
+import { AuditService } from '../audit/audit.service.js';
+import { LedgerService } from '../ledger/ledger.service.js';
+import { PaymentsRepository } from './payments.repository.js';
+import {
+  PAYMENT_PROVIDER,
+  type PaymentProviderClient,
+  type Verification,
+} from './providers/payment.provider.js';
+
+export type SucceededListener = (
+  payment: Payment,
+  tx: Prisma.TransactionClient,
+) => Promise<void>;
+
+export type OpenPayment = {
+  payerId: string;
+  circleId: string;
+  amountXof: number;
+  idempotencyKey: string;
+};
+
+const isUniqueViolation = (e: unknown) =>
+  e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+
+@Injectable()
+export class PaymentsService {
+  private readonly logger = new Logger('Payments');
+  private readonly listeners: SucceededListener[] = [];
+
+  constructor(
+    private readonly payments: PaymentsRepository,
+    private readonly ledger: LedgerService,
+    private readonly audit: AuditService,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProviderClient,
+  ) {}
+
+  /** Billing settles cycles in the same transaction as the payment. */
+  onSucceeded(listener: SucceededListener): void {
+    this.listeners.push(listener);
+  }
+
+  checkout() {
+    return this.provider.checkout();
+  }
+
+  async open(input: OpenPayment): Promise<Payment> {
+    const existing = await this.payments.findByKey(input.idempotencyKey);
+    if (existing) return this.sameRequest(existing, input);
+    try {
+      return await this.payments.create({
+        ...input,
+        purpose: 'POT_CONTRIBUTION',
+        provider: this.provider.name,
+      });
+    } catch (e) {
+      if (!isUniqueViolation(e)) throw e;
+      const raced = await this.payments.findByKey(input.idempotencyKey);
+      if (!raced) throw e;
+      return this.sameRequest(raced, input);
+    }
+  }
+
+  /** Confirmation by the payer, after the provider's window closed. */
+  async confirmByPayer(id: string, payerId: string, transactionId: string) {
+    const payment = await this.payments.findById(id);
+    if (!payment || payment.payerId !== payerId)
+      throw new NotFoundException('Payment not found');
+    return this.confirm(id, transactionId);
+  }
+
+  /** The webhook only says "look again": its body is never trusted. */
+  async confirmFromWebhook(partnerId: unknown, transactionId: unknown) {
+    if (typeof partnerId !== 'string' || typeof transactionId !== 'string')
+      return;
+    const payment = /^[0-9a-f-]{36}$/i.test(partnerId)
+      ? await this.payments.findById(partnerId)
+      : null;
+    if (!payment) {
+      this.logger.warn(`webhook for unknown payment ${partnerId}`);
+      return;
+    }
+    await this.confirm(payment.id, transactionId).catch((e: Error) =>
+      this.logger.warn(`webhook ${payment.id}: ${e.message}`),
+    );
+  }
+
+  /** Cash received by the team: no provider to ask. */
+  async recordManual(
+    circleId: string,
+    payerId: string,
+    amountXof: number,
+    note: string,
+    adminId: string,
+  ): Promise<Payment> {
+    const payment = await this.payments.transaction(async (tx) => {
+      const created = await tx.payment.create({
+        data: {
+          payerId,
+          circleId,
+          amountXof,
+          note,
+          purpose: 'POT_CONTRIBUTION',
+          provider: 'MANUAL',
+          idempotencyKey: crypto.randomUUID(),
+          status: 'SUCCEEDED',
+          confirmedAt: new Date(),
+        },
+      });
+      await this.succeed(
+        tx,
+        created,
+        { feesXof: 0, feePaidBy: 'customer' },
+        adminId,
+      );
+      return created;
+    });
+    await this.audit.record({
+      actorId: adminId,
+      action: 'payment.manual',
+      entity: 'payment',
+      entityId: payment.id,
+      metadata: { amountXof, circleId },
+    });
+    return payment;
+  }
+
+  /**
+   * Asks the provider first (outside the transaction: it is a network call),
+   * then locks the payment so two confirmations end in one posting.
+   */
+  async confirm(
+    id: string,
+    transactionId: string,
+  ): Promise<{ payment: Payment; pending: boolean }> {
+    const check = await this.provider.verify(transactionId);
+    const result = await this.payments
+      .transaction(async (tx) => {
+        const payment = await this.payments.lockIn(tx, id);
+        if (!payment) throw new NotFoundException('Payment not found');
+        if (
+          payment.status === 'SUCCEEDED' &&
+          payment.providerRef === transactionId
+        )
+          return { payment, pending: false, fresh: false };
+        if (payment.status !== 'PENDING')
+          throw new ConflictException('Payment already closed');
+        if (check.status === 'UNKNOWN')
+          return { payment, pending: true, fresh: false };
+        if (await this.payments.usedByAnother(tx, transactionId, id))
+          throw new ConflictException('Transaction already used');
+        if (
+          check.status === 'FAILED' ||
+          check.amountXof !== payment.amountXof
+        ) {
+          const failed = await this.payments.updateIn(tx, id, {
+            status: 'FAILED',
+            providerRef: transactionId,
+            failureReason:
+              check.status === 'FAILED'
+                ? 'Refused by the provider'
+                : 'Amount mismatch',
+          });
+          return { payment: failed, pending: false, fresh: false };
+        }
+        const done = await this.payments.updateIn(tx, id, {
+          status: 'SUCCEEDED',
+          providerRef: transactionId,
+          feesXof: check.feesXof,
+          confirmedAt: new Date(),
+        });
+        await this.succeed(tx, done, check);
+        return { payment: done, pending: false, fresh: true };
+      })
+      .catch((e: unknown) => {
+        if (isUniqueViolation(e))
+          throw new ConflictException('Transaction already used');
+        throw e;
+      });
+    if (result.fresh)
+      await this.audit.record({
+        actorId: result.payment.payerId,
+        action: 'payment.succeeded',
+        entity: 'payment',
+        entityId: id,
+        metadata: { amountXof: result.payment.amountXof },
+      });
+    return { payment: result.payment, pending: result.pending };
+  }
+
+  private async succeed(
+    tx: Prisma.TransactionClient,
+    payment: Payment,
+    check: Pick<Verification, 'feesXof' | 'feePaidBy'>,
+    createdBy?: string,
+  ) {
+    const fees = check.feePaidBy === 'merchant' ? check.feesXof : 0;
+    await this.ledger.postIn(tx, {
+      kind: 'CONTRIBUTION',
+      referenceId: payment.id,
+      createdBy,
+      entries: [
+        {
+          account: { type: 'CIRCLE_POT', ownerId: payment.circleId },
+          amountXof: payment.amountXof,
+        },
+        {
+          account: { type: 'PSP_CLEARING' },
+          amountXof: -(payment.amountXof - fees),
+        },
+        ...(fees > 0
+          ? [{ account: { type: 'PSP_FEES' as const }, amountXof: -fees }]
+          : []),
+      ],
+    });
+    for (const listener of this.listeners) await listener(payment, tx);
+  }
+
+  private sameRequest(existing: Payment, input: OpenPayment): Payment {
+    if (
+      existing.payerId !== input.payerId ||
+      existing.circleId !== input.circleId ||
+      existing.amountXof !== input.amountXof
+    )
+      throw new ConflictException('Idempotency key reused');
+    return existing;
+  }
+}
