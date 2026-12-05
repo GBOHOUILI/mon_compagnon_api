@@ -65,34 +65,10 @@ export class SubscriptionsRepository {
     return this.prisma.subscription.upsert({
       where: { seniorId },
       create: { seniorId, circleId, planId },
-      update: { planId },
+      // A suspended plan starts again from PENDING, like a new one.
+      update: { planId, status: 'PENDING' },
       include: { plan: true },
     });
-  }
-
-  /** PENDING → ACTIVE only; null when the subscription is not pending. */
-  async activate(
-    id: string,
-    start: Date,
-    end: Date,
-    actorId: string,
-  ): Promise<Subscription | null> {
-    const { count } = await this.prisma.subscription.updateMany({
-      where: { id, status: 'PENDING' },
-      data: {
-        status: 'ACTIVE',
-        currentPeriodStart: start,
-        currentPeriodEnd: end,
-        activatedBy: actorId,
-      },
-    });
-    return count
-      ? this.prisma.subscription.findUnique({ where: { id } })
-      : null;
-  }
-
-  exists(id: string): Promise<boolean> {
-    return this.prisma.subscription.count({ where: { id } }).then((n) => n > 0);
   }
 
   /** Included visits of the period; late-cancelled ones stay consumed. */

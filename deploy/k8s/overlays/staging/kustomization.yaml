@@ -18,6 +18,9 @@ configMapGenerator:
       - S3_BUCKET=moncompagnon
       - S3_FORCE_PATH_STYLE=true
       - S3_CREATE_BUCKET=true
+      # Switch to kkiapay once the sandbox keys are in secrets.env.
+      - PAYMENT_PROVIDER=fake
+      - KKIAPAY_SANDBOX=true
 secretGenerator:
   # Not in git: copy secrets.example.env to secrets.env and fill it.
   - name: api-secrets

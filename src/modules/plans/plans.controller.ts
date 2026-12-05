@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -82,15 +81,5 @@ export class PlansController {
   @Get('admin/subscriptions')
   subscriptionsByStatus(@Query() query: SubscriptionsQuery) {
     return this.subscriptions.listByStatus(query.status);
-  }
-
-  @RequirePermission(AdminPermission.FINANCE)
-  @Post('admin/subscriptions/:id/activate')
-  @HttpCode(200)
-  activate(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() actor: AuthUser,
-  ) {
-    return this.subscriptions.activate(id, actor.id);
   }
 }

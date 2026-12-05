@@ -128,6 +128,60 @@ export class Env {
   /** Creates the bucket at start-up (in-cluster stores only). */
   @IsIn(['true', 'false'])
   S3_CREATE_BUCKET: 'true' | 'false' = 'false';
+
+  /** fake: dev and tests only; production needs a real provider. */
+  @ValidateBy({
+    name: 'isUsablePaymentProvider',
+    validator: {
+      validate: (v: unknown, args) =>
+        v === 'kkiapay' ||
+        (v === 'fake' &&
+          (args?.object as Env | undefined)?.NODE_ENV !== 'production'),
+      defaultMessage: () =>
+        'must be fake or kkiapay, and the fake provider is not allowed in production',
+    },
+  })
+  PAYMENT_PROVIDER: 'fake' | 'kkiapay' = 'fake';
+
+  @ValidateIf((e: Env) => e.PAYMENT_PROVIDER === 'kkiapay')
+  @IsString()
+  @MinLength(1)
+  KKIAPAY_PUBLIC_KEY?: string;
+
+  @ValidateIf((e: Env) => e.PAYMENT_PROVIDER === 'kkiapay')
+  @IsString()
+  @MinLength(1)
+  KKIAPAY_PRIVATE_KEY?: string;
+
+  @ValidateIf((e: Env) => e.PAYMENT_PROVIDER === 'kkiapay')
+  @IsString()
+  @MinLength(1)
+  KKIAPAY_SECRET_KEY?: string;
+
+  /** The "hash secret" set with the webhook in the KkiaPay dashboard. */
+  @ValidateIf((e: Env) => e.PAYMENT_PROVIDER === 'kkiapay')
+  @IsString()
+  @MinLength(1)
+  KKIAPAY_WEBHOOK_SECRET?: string;
+
+  /** Sandbox money is not real: production must say false. */
+  @ValidateBy({
+    name: 'isRealPaymentsInProduction',
+    validator: {
+      validate: (v: unknown, args) => {
+        const env = args?.object as Env | undefined;
+        const live =
+          env?.NODE_ENV === 'production' && env.PAYMENT_PROVIDER === 'kkiapay';
+        return v === 'false' || (v === 'true' && !live);
+      },
+      defaultMessage: () => 'must be true or false, and false in production',
+    },
+  })
+  KKIAPAY_SANDBOX: 'true' | 'false' = 'true';
+
+  /** Scheduled work (pg-boss); off in tests, which call the scheduler directly. */
+  @IsIn(['true', 'false'])
+  JOBS_ENABLED: 'true' | 'false' = 'true';
 }
 
 export function validateEnv(raw: Record<string, unknown>): Env {

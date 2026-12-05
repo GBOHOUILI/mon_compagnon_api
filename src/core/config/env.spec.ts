@@ -86,4 +86,43 @@ describe('validateEnv', () => {
   it('defaults the storage directory', () => {
     expect(validateEnv(valid).STORAGE_DIR).toBe('./storage');
   });
+
+  it('uses the fake payment provider by default, never in production', () => {
+    expect(validateEnv(valid).PAYMENT_PROVIDER).toBe('fake');
+    expect(() =>
+      validateEnv({ ...valid, NODE_ENV: 'production', STORAGE_PROVIDER: 's3' }),
+    ).toThrow(/PAYMENT_PROVIDER/);
+  });
+
+  it('needs the KkiaPay keys and webhook secret with kkiapay', () => {
+    expect(() =>
+      validateEnv({ ...valid, PAYMENT_PROVIDER: 'kkiapay' }),
+    ).toThrow(/KKIAPAY_SECRET_KEY/);
+    const env = validateEnv({
+      ...valid,
+      PAYMENT_PROVIDER: 'kkiapay',
+      KKIAPAY_PUBLIC_KEY: 'pub',
+      KKIAPAY_PRIVATE_KEY: 'priv',
+      KKIAPAY_SECRET_KEY: 'sec',
+      KKIAPAY_WEBHOOK_SECRET: 'hook',
+    });
+    expect(env.KKIAPAY_SANDBOX).toBe('true');
+  });
+
+  it('refuses the KkiaPay sandbox in production', () => {
+    const kkiapay = {
+      ...valid,
+      NODE_ENV: 'production',
+      STORAGE_PROVIDER: 's3',
+      PAYMENT_PROVIDER: 'kkiapay',
+      KKIAPAY_PUBLIC_KEY: 'pub',
+      KKIAPAY_PRIVATE_KEY: 'priv',
+      KKIAPAY_SECRET_KEY: 'sec',
+      KKIAPAY_WEBHOOK_SECRET: 'hook',
+    };
+    expect(() => validateEnv(kkiapay)).toThrow(/KKIAPAY_SANDBOX/);
+    expect(() =>
+      validateEnv({ ...kkiapay, KKIAPAY_SANDBOX: 'false' }),
+    ).not.toThrow(/KKIAPAY_SANDBOX/);
+  });
 });

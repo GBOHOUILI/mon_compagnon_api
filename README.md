@@ -209,3 +209,26 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   de récompense (`/admin/referral-codes`, `/admin/referral-programs`).
 - Les récompenses (avoir, prime, commission) sont calculées et versées par
   le lot facturation ; ce lot ne fait que les enregistrer.
+
+## Cagnotte et paiements (`billing`)
+
+- Chaque cercle a une **cagnotte** : la famille (et le senior, si un plafond
+  mensuel est fixé) y verse de l'argent par Mobile Money. La cagnotte paie la
+  formule, les visites en plus (prix accompagnant + frais plateforme) et les
+  annulations tardives. Pas de retrait (contrainte BCEAO).
+- Un paiement ne compte qu'après **vérification serveur** auprès de KkiaPay
+  (`POST /api/v1/transactions/status`) : bon statut, bon montant, transaction
+  jamais utilisée. Le webhook (`POST /payments/kkiapay/webhook`, en-tête
+  `x-kkiapay-secret`) ne fait que relancer cette vérification.
+- Comptabilité en partie double (`billing.ledger_*`) : un solde est la somme
+  des écritures, jamais une colonne ; un même événement n'est jamais
+  enregistré deux fois.
+- Cycles : choisir une formule ouvre un premier cycle ; la cagnotte le paie
+  dès qu'elle suffit. Ensuite, toutes les 15 minutes (pg-boss) : nouveau
+  cycle `billingLeadDays` avant la fin de période, rappels SMS à J-7/J-3/J-1,
+  appel au titulaire à l'échéance (délai `holderGraceDays`), puis suspension
+  et annulation des visites à venir. L'argent versé reste dans la cagnotte.
+- Espèces : la finance enregistre un versement (`POST /admin/seniors/:id/pot/manual`).
+- En dev, `PAYMENT_PROVIDER=fake` : le front propose « Simuler le paiement ».
+  Avec KkiaPay en sandbox, numéros de test : MTN `97000000` (succès),
+  `97000002` (solde insuffisant), Moov `95000000` (succès).

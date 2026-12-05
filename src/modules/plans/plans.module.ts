@@ -1,3 +1,4 @@
+import { BillingModule } from '../billing/billing.module.js';
 import { Module } from '@nestjs/common';
 import { CLOCK } from '../../core/common/clock.js';
 import { SeniorsModule } from '../seniors/seniors.module.js';
@@ -8,7 +9,7 @@ import { SubscriptionsRepository } from './subscriptions.repository.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 
 @Module({
-  imports: [SeniorsModule],
+  imports: [SeniorsModule, BillingModule],
   controllers: [PlansController],
   providers: [
     PlansService,

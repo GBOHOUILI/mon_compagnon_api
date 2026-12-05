@@ -55,7 +55,7 @@ describe('plans and subscriptions (e2e)', () => {
       .expect(403);
   });
 
-  it('holder picks a plan, finance activates it, usage starts at zero', async () => {
+  it('holder picks a plan, the pot activates it, usage starts at zero', async () => {
     const { holder, seniorId, add } = await familyCircle(app);
     const base = `/api/v1/seniors/${seniorId}/subscription`;
     const member = await add('MEMBER');
@@ -78,14 +78,11 @@ describe('plans and subscriptions (e2e)', () => {
       plan: { code: 'STANDARD_2026' },
     });
 
-    const ops = await adminAgent(app, ['OPS']);
-    await ops.agent
-      .post(`/api/v1/admin/subscriptions/${sub.id}/activate`)
-      .expect(403);
     const finance = await adminAgent(app, ['FINANCE']);
     await finance.agent
-      .post(`/api/v1/admin/subscriptions/${sub.id}/activate`)
-      .expect(200);
+      .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
+      .send({ amountXof: 22000, note: 'Espèces' })
+      .expect(201);
 
     const { body } = await member.agent.get(base).expect(200);
     expect(body).toMatchObject({
@@ -154,8 +151,9 @@ describe('plans and subscriptions (e2e)', () => {
     });
     expect(body[0].senior.firstName).toBeTruthy();
     await finance.agent
-      .post(`/api/v1/admin/subscriptions/${body[0].id}/activate`)
-      .expect(200);
+      .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
+      .send({ amountXof: 22000, note: 'Espèces' })
+      .expect(201);
     const { body: after } = await finance.agent
       .get('/api/v1/admin/subscriptions?status=PENDING')
       .expect(200);

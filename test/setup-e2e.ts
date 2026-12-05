@@ -22,4 +22,7 @@ Object.assign(process.env, {
   SMS_PROVIDER: 'memory',
   STORAGE_PROVIDER: 'local',
   STORAGE_DIR: mkdtempSync(join(tmpdir(), 'mc-e2e-storage-')),
+  PAYMENT_PROVIDER: 'fake',
+  KKIAPAY_WEBHOOK_SECRET: 'test-hook-secret',
+  JOBS_ENABLED: 'false',
 });

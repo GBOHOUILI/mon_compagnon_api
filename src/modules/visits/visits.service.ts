@@ -10,6 +10,7 @@ import { CLOCK, type Clock } from '../../core/common/clock.js';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type { Visit } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
+import { BillingScheduler } from '../billing/billing.scheduler.js';
 import {
   CompanionsService,
   maskPhone,
@@ -64,7 +65,22 @@ export class VisitsService {
     private readonly audit: AuditService,
     private readonly cipher: FieldCipher,
     @Inject(CLOCK) private readonly now: Clock,
-  ) {}
+    scheduler: BillingScheduler,
+  ) {
+    scheduler.onSuspended(async (seniorId) => {
+      await this.cancelFuture(seniorId, 'Formule suspendue faute de paiement');
+    });
+  }
+
+  /** No fee: the family did not choose it. Extra visits give their money back. */
+  async cancelFuture(seniorId: string, reason: string): Promise<number> {
+    const visits = await this.visits.futureIds(seniorId, this.now());
+    for (const { id } of visits)
+      await this.missionsRepo.cancel(id, ['PLANNED', 'CONFIRMED'], {
+        cancelReason: reason,
+      });
+    return visits.length;
+  }
 
   async book(seniorId: string, userId: string, dto: BookVisitDto) {
     const { circleId } = await this.access.require(seniorId, userId, {
@@ -74,7 +90,7 @@ export class VisitsService {
     const sub = usage?.subscription;
     if (
       !sub ||
-      sub.status !== 'ACTIVE' ||
+      (sub.status !== 'ACTIVE' && sub.status !== 'HOLDER_CALLED') ||
       !sub.currentPeriodStart ||
       !sub.currentPeriodEnd
     )
@@ -97,7 +113,8 @@ export class VisitsService {
     if (!fitsAvailability(dto.start, end, companion.slots))
       throw new ConflictException('Outside companion availability');
 
-    const visit = await this.visits.book({
+    const platformFee = await this.settings.get('extraVisitPlatformFeeXof');
+    return this.visits.book({
       seniorId,
       circleId,
       companionId: companion.id,
@@ -111,10 +128,9 @@ export class VisitsService {
         end: sub.currentPeriodEnd,
         included: sub.plan.visitsIncluded,
       },
+      extraPriceXof: sub.plan.companionFeeXof + platformFee,
       now,
     });
-    if (!visit) throw new ConflictException('No visit left this period');
-    return visit;
   }
 
   async cancel(visitId: string, user: AuthUser, reason: string) {
@@ -157,8 +173,9 @@ export class VisitsService {
           'lateCancelCompanionShareXof',
         ),
       },
+      circleId,
       visit.kind === 'INCLUDED'
-        ? { circleId, expiresAt: new Date(now.getTime() + creditDays * DAY) }
+        ? new Date(now.getTime() + creditDays * DAY)
         : null,
     );
     if (result)

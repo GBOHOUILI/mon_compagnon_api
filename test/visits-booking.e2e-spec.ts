@@ -30,7 +30,7 @@ describe('visit booking (e2e)', () => {
     for (const day of [2, 3, 4, 5])
       ids.push((await book(localSlot(day)).expect(201)).body.id);
     const res = await book(localSlot(6)).expect(409);
-    expect(res.body.message).toBe('No visit left this period');
+    expect(res.body.message).toBe('Pot balance too low');
 
     const credit = await prisma.visitCredit.create({
       data: {
