@@ -207,4 +207,36 @@ describe('referrals (e2e)', () => {
       .expect(200);
     expect(body[0].active).toBe(false);
   });
+
+  it('keeps on each referral the program active at sign-up', async () => {
+    const prisma = app.get(PrismaService);
+    const a = await signUp(app, 'FAMILY');
+    const codeA = (await a.agent.get('/api/v1/referrals/me')).body.code;
+    const before = await register(app, codeA);
+    const mk = await adminAgent(app, ['MARKETING']);
+    const { body: program } = await mk.agent
+      .post('/api/v1/admin/referral-programs')
+      .send({
+        code: 'FAMILY_FAMILY_A',
+        referrerRole: 'FAMILY',
+        referredRole: 'FAMILY',
+        rewardKind: 'CREDIT',
+        referrerRewardXof: 2000,
+        qualifyRule: 'FIRST_PAID_VISIT',
+        monthlyCapPerReferrer: 5,
+      })
+      .expect(201);
+    const after = await register(app, codeA);
+    const companion = await register(app, codeA, 'COMPANION');
+    await mk.agent
+      .patch(`/api/v1/admin/referral-programs/${program.id}`)
+      .send({ active: false })
+      .expect(200);
+    const programOf = async (id: string) =>
+      (await prisma.referral.findUniqueOrThrow({ where: { referredId: id } }))
+        .programId;
+    expect(await programOf(before.id)).toBeNull();
+    expect(await programOf(after.id)).toBe(program.id);
+    expect(await programOf(companion.id)).toBeNull();
+  });
 });

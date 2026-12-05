@@ -245,6 +245,75 @@ if (
   });
 }
 
+// Billing demo: the current period was paid with 22 000 FCFA of cash
+// recorded by the team, moved through the pot like any payment.
+const demoSub = await prisma.subscription.findUniqueOrThrow({
+  where: { seniorId: senior.id },
+});
+if (
+  !(await prisma.billingCycle.count({ where: { subscriptionId: demoSub.id } }))
+) {
+  const account = async (
+    type: 'CIRCLE_POT' | 'PSP_CLEARING' | 'PLATFORM_REVENUE',
+    ownerId: string | null,
+  ) =>
+    (await prisma.ledgerAccount.findFirst({ where: { type, ownerId } })) ??
+    (await prisma.ledgerAccount.create({ data: { type, ownerId } }));
+  const pot = await account('CIRCLE_POT', senior.circle!.id);
+  const clearing = await account('PSP_CLEARING', null);
+  const revenue = await account('PLATFORM_REVENUE', null);
+  const paidAt = demoSub.currentPeriodStart ?? new Date();
+  await prisma.$transaction(async (tx) => {
+    const payment = await tx.payment.create({
+      data: {
+        payerId: nadege.id,
+        circleId: senior.circle!.id,
+        purpose: 'POT_CONTRIBUTION',
+        amountXof: 22000,
+        provider: 'MANUAL',
+        idempotencyKey: `seed-${demoSub.id}`,
+        status: 'SUCCEEDED',
+        note: 'Démo : espèces reçues à Cotonou',
+        confirmedAt: paidAt,
+      },
+    });
+    await tx.ledgerTransaction.create({
+      data: {
+        kind: 'CONTRIBUTION',
+        referenceId: payment.id,
+        entries: {
+          create: [
+            { accountId: pot.id, amountXof: 22000 },
+            { accountId: clearing.id, amountXof: -22000 },
+          ],
+        },
+      },
+    });
+    const cycle = await tx.billingCycle.create({
+      data: {
+        subscriptionId: demoSub.id,
+        amountDueXof: 22000,
+        dueAt: paidAt,
+        status: 'PAID',
+        settledAt: paidAt,
+      },
+    });
+    await tx.ledgerTransaction.create({
+      data: {
+        kind: 'RENEWAL',
+        referenceId: cycle.id,
+        entries: {
+          create: [
+            { accountId: pot.id, amountXof: -22000 },
+            { accountId: revenue.id, amountXof: 22000 },
+          ],
+        },
+      },
+    });
+  });
+}
+console.log('Seeded billing demo data');
+
 // Referral demo: personal codes, and one inactive program per pair with
 // amounts left at 0 until the cost rework fixes them.
 const referrals = app.get(ReferralsService);

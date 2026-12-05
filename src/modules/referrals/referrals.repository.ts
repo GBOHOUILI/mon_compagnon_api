@@ -26,10 +26,37 @@ export class ReferralsRepository {
     });
   }
 
-  /** The first sponsor wins: a second attach for the same person is ignored. */
+  /**
+   * The first sponsor wins: a second attach for the same person is ignored.
+   * The program active for the pair right now is kept on the referral, so
+   * its terms apply even if marketing switches programs later. A campaign
+   * code has no owner: it counts as an affiliate's.
+   */
   async attach(data: Prisma.ReferralCreateManyInput): Promise<void> {
+    const [referrer, referred] = await Promise.all([
+      data.referrerId
+        ? this.prisma.user.findUnique({
+            where: { id: data.referrerId },
+            select: { role: true },
+          })
+        : null,
+      this.prisma.user.findUnique({
+        where: { id: data.referredId },
+        select: { role: true },
+      }),
+    ]);
+    const program = referred
+      ? await this.prisma.referralProgram.findFirst({
+          where: {
+            active: true,
+            referrerRole: referrer?.role ?? 'AFFILIATE',
+            referredRole: referred.role,
+          },
+          select: { id: true },
+        })
+      : null;
     await this.prisma.referral.createMany({
-      data: [data],
+      data: [{ ...data, programId: program?.id ?? null }],
       skipDuplicates: true,
     });
   }

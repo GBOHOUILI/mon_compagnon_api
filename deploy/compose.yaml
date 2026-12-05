@@ -32,6 +32,7 @@ services:
       FRONT_ORIGIN: http://localhost:3080
       SMS_PROVIDER: console
       STORAGE_PROVIDER: s3
+      PAYMENT_PROVIDER: fake
       S3_ENDPOINT: http://s3:8333
       S3_REGION: us-east-1
       S3_BUCKET: moncompagnon
