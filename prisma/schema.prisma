@@ -7,7 +7,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  schemas  = ["identity", "ops", "care", "visits", "growth"]
+  schemas  = ["identity", "ops", "care", "visits", "growth", "billing"]
 }
 
 enum Role {
@@ -67,6 +67,7 @@ model User {
   referralCode     ReferralCode?
   sponsoredBy      Referral?         @relation("referred")
   referrals        Referral[]        @relation("referrer")
+  payments         Payment[]
 
   @@map("users")
   @@schema("identity")
@@ -197,6 +198,7 @@ model CareCircle {
   createdAt   DateTime           @default(now()) @map("created_at")
   members     CircleMember[]
   invitations CircleInvitation[]
+  payments    Payment[]
 
   @@map("care_circles")
   @@schema("care")
@@ -436,6 +438,7 @@ model Subscription {
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
   visits             Visit[]
+  cycles             BillingCycle[]
 
   @@map("subscriptions")
   @@schema("visits")
@@ -615,6 +618,7 @@ model ReferralProgram {
   active                Boolean          @default(true)
   createdAt             DateTime         @default(now()) @map("created_at")
   rewards               ReferralReward[]
+  referrals             Referral[]
 
   @@map("referral_programs")
   @@schema("growth")
@@ -649,6 +653,9 @@ model Referral {
   rejectReason String?          @map("reject_reason")
   ipHash       String?          @map("ip_hash")
   qualifiedAt  DateTime?        @map("qualified_at")
+  // Program active when the referred person signed up: its terms apply.
+  programId    String?          @map("program_id") @db.Uuid
+  program      ReferralProgram? @relation(fields: [programId], references: [id], onDelete: Restrict)
   createdAt    DateTime         @default(now()) @map("created_at")
   rewards      ReferralReward[]
 
@@ -677,4 +684,130 @@ model ReferralReward {
   @@index([beneficiaryId])
   @@map("referral_rewards")
   @@schema("growth")
+}
+
+// ---------- billing ----------
+
+enum PaymentProvider {
+  KKIAPAY
+  MANUAL
+  FAKE
+
+  @@schema("billing")
+}
+
+enum PaymentPurpose {
+  POT_CONTRIBUTION
+
+  @@schema("billing")
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+
+  @@schema("billing")
+}
+
+enum CycleStatus {
+  OPEN
+  HOLDER_CALLED
+  PAID
+  DEFAULTED
+
+  @@schema("billing")
+}
+
+enum LedgerAccountType {
+  PSP_CLEARING
+  PSP_FEES
+  CIRCLE_POT
+  COMPANION_PAYABLE
+  PLATFORM_REVENUE
+
+  @@schema("billing")
+}
+
+model Payment {
+  id             String          @id @default(uuid()) @db.Uuid
+  payerId        String          @map("payer_id") @db.Uuid
+  payer          User            @relation(fields: [payerId], references: [id], onDelete: Restrict)
+  circleId       String          @map("circle_id") @db.Uuid
+  circle         CareCircle      @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  purpose        PaymentPurpose
+  amountXof      Int             @map("amount_xof")
+  provider       PaymentProvider
+  // The provider's transaction id: one transaction pays one payment.
+  providerRef    String?         @unique @map("provider_ref")
+  idempotencyKey String          @unique @map("idempotency_key")
+  status         PaymentStatus   @default(PENDING)
+  feesXof        Int?            @map("fees_xof")
+  failureReason  String?         @map("failure_reason")
+  note           String?
+  confirmedAt    DateTime?       @map("confirmed_at")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@index([circleId, createdAt])
+  @@index([payerId, createdAt])
+  @@map("payments")
+  @@schema("billing")
+}
+
+model BillingCycle {
+  id               String       @id @default(uuid()) @db.Uuid
+  subscriptionId   String       @map("subscription_id") @db.Uuid
+  subscription     Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  amountDueXof     Int          @map("amount_due_xof")
+  dueAt            DateTime     @map("due_at")
+  holderDeadlineAt DateTime?    @map("holder_deadline_at")
+  status           CycleStatus  @default(OPEN)
+  // Smallest "days before due" already reminded (7, 3, 1).
+  lastReminderDays Int?         @map("last_reminder_days")
+  settledAt        DateTime?    @map("settled_at")
+  createdAt        DateTime     @default(now()) @map("created_at")
+
+  @@index([status, dueAt])
+  @@map("billing_cycles")
+  @@schema("billing")
+}
+
+model LedgerAccount {
+  id      String            @id @default(uuid()) @db.Uuid
+  type    LedgerAccountType
+  // Circle (CIRCLE_POT) or companion profile (COMPANION_PAYABLE); null for platform accounts.
+  ownerId String?           @map("owner_id") @db.Uuid
+  entries LedgerEntry[]
+
+  @@unique([type, ownerId])
+  @@map("ledger_accounts")
+  @@schema("billing")
+}
+
+model LedgerTransaction {
+  id          String        @id @default(uuid()) @db.Uuid
+  kind        String
+  referenceId String?       @map("reference_id") @db.Uuid
+  createdBy   String?       @map("created_by") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at")
+  entries     LedgerEntry[]
+
+  @@unique([kind, referenceId])
+  @@map("ledger_transactions")
+  @@schema("billing")
+}
+
+model LedgerEntry {
+  id            String            @id @default(uuid()) @db.Uuid
+  transactionId String            @map("transaction_id") @db.Uuid
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  accountId     String            @map("account_id") @db.Uuid
+  account       LedgerAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  // Signed; the entries of a transaction sum to 0.
+  amountXof     Int               @map("amount_xof")
+
+  @@index([accountId])
+  @@map("ledger_entries")
+  @@schema("billing")
 }
