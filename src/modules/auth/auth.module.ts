@@ -70,5 +70,6 @@ const ISSUER = 'mon-compagnon-api';
     },
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
+  exports: [SMS_SENDER],
 })
 export class AuthModule {}

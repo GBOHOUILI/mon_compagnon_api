@@ -1,0 +1,156 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { CLOCK, type Clock } from '../../core/common/clock.js';
+import type { Payment } from '../../generated/prisma/client.js';
+import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
+import { LedgerService } from '../ledger/ledger.service.js';
+import { PaymentsService } from '../payments/payments.service.js';
+import { CircleAccess } from '../seniors/circle-access.service.js';
+import { beninMonthStart } from './benin-time.js';
+import { BillingRepository } from './billing.repository.js';
+import { shares } from './shares.js';
+
+const LAST_PAYMENTS = 20;
+
+@Injectable()
+export class PotService {
+  private readonly logger = new Logger('Pot');
+
+  constructor(
+    private readonly billing: BillingRepository,
+    private readonly ledger: LedgerService,
+    private readonly payments: PaymentsService,
+    private readonly access: CircleAccess,
+    @Inject(SMS_SENDER) private readonly sms: SmsSender,
+    @Inject(CLOCK) private readonly now: Clock,
+  ) {
+    this.payments.onSucceeded((payment) => this.tellFamily(payment));
+  }
+
+  async view(seniorId: string, userId: string) {
+    const { circleId } = await this.access.require(seniorId, userId);
+    const [circle, balanceXof, cycle, last] = await Promise.all([
+      this.billing.circle(circleId),
+      this.ledger.potBalance(circleId),
+      this.billing.openCycle(circleId),
+      this.billing.lastPayments(circleId, LAST_PAYMENTS),
+    ]);
+    const paid = cycle
+      ? await this.billing.paidByPayer(circleId, cycle.createdAt)
+      : new Map<string, number>();
+    const expected = cycle
+      ? shares(circle.shareMode, cycle.amountDueXof, circle.members)
+      : new Map<string, number>();
+    return {
+      balanceXof,
+      cycle: cycle && {
+        id: cycle.id,
+        amountDueXof: cycle.amountDueXof,
+        dueAt: cycle.dueAt,
+        status: cycle.status,
+        holderDeadlineAt: cycle.holderDeadlineAt,
+        missingXof: Math.max(0, cycle.amountDueXof - balanceXof),
+      },
+      shares: circle.members
+        .filter((m) => expected.has(m.userId))
+        .map((m) => ({
+          userId: m.userId,
+          firstName: m.user.firstName,
+          shareXof: expected.get(m.userId) ?? 0,
+          paidXof: paid.get(m.userId) ?? 0,
+        })),
+      payments: last.map((p) => ({
+        firstName: p.payer.firstName,
+        amountXof: p.amountXof,
+        provider: p.provider,
+        at: p.confirmedAt,
+      })),
+    };
+  }
+
+  async contribute(
+    seniorId: string,
+    userId: string,
+    amountXof: number,
+    idempotencyKey: string,
+  ) {
+    const { circleId, role } = await this.access.require(seniorId, userId, {
+      roles: ['HOLDER', 'MEMBER', 'SENIOR'],
+    });
+    if (role === 'SENIOR')
+      await this.checkSeniorCap(circleId, userId, amountXof);
+    const payment = await this.payments.open({
+      payerId: userId,
+      circleId,
+      amountXof,
+      idempotencyKey,
+    });
+    return {
+      paymentId: payment.id,
+      amountXof: payment.amountXof,
+      checkout: this.payments.checkout(),
+    };
+  }
+
+  async recordCash(
+    seniorId: string,
+    amountXof: number,
+    note: string,
+    adminId: string,
+  ) {
+    const circle = await this.billing.circleOfSenior(seniorId);
+    if (!circle) throw new NotFoundException('Senior not found');
+    const { holderId } = await this.billing.circle(circle.id);
+    const payment = await this.payments.recordManual(
+      circle.id,
+      holderId,
+      amountXof,
+      note,
+      adminId,
+    );
+    return { paymentId: payment.id, amountXof: payment.amountXof };
+  }
+
+  /** Refused before any payment row exists, so nothing reaches the provider. */
+  private async checkSeniorCap(
+    circleId: string,
+    userId: string,
+    amountXof: number,
+  ) {
+    const { senior } = await this.billing.circle(circleId);
+    if (senior.monthlySpendCapXof <= 0)
+      throw new ForbiddenException('Senior purchases disabled');
+    const spent = await this.billing.paidSince(
+      circleId,
+      userId,
+      beninMonthStart(this.now()),
+    );
+    if (spent + amountXof > senior.monthlySpendCapXof)
+      throw new ConflictException('Monthly cap reached');
+  }
+
+  // An SMS failure must never undo a payment the provider already took.
+  private async tellFamily(payment: Payment) {
+    try {
+      const circle = await this.billing.circle(payment.circleId);
+      if (!circle.senior.userId || circle.senior.userId !== payment.payerId)
+        return;
+      const text = `Mon Compagnon : ${circle.senior.firstName} a versé ${payment.amountXof} FCFA dans sa cagnotte.`;
+      await Promise.all(
+        circle.members
+          .filter((m) => m.role === 'HOLDER' || m.role === 'MEMBER')
+          .map((m) => this.sms.send(m.user.phone, text)),
+      );
+    } catch (e) {
+      this.logger.warn(
+        `senior payment SMS ${payment.id}: ${(e as Error).message}`,
+      );
+    }
+  }
+}
