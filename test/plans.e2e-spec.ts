@@ -39,6 +39,16 @@ describe('plans and subscriptions (e2e)', () => {
       'STANDARD_2026',
       'PREMIUM_2026',
     ]);
+    // What a companion earns is the margin: never shown outside the admin.
+    expect(body[0]).toEqual({
+      id: expect.any(String),
+      code: 'STANDARD_2026',
+      name: 'Standard',
+      priceXof: 22000,
+      visitsIncluded: 4,
+      visitMinutes: 120,
+      wellbeingHistory: false,
+    });
   });
 
   it('never edits the price of a plan', async () => {
@@ -77,6 +87,7 @@ describe('plans and subscriptions (e2e)', () => {
       status: 'PENDING',
       plan: { code: 'STANDARD_2026' },
     });
+    expect(sub.plan.companionFeeXof).toBeUndefined();
 
     const finance = await adminAgent(app, ['FINANCE']);
     await finance.agent
@@ -85,6 +96,7 @@ describe('plans and subscriptions (e2e)', () => {
       .expect(201);
 
     const { body } = await member.agent.get(base).expect(200);
+    expect(body.plan.companionFeeXof).toBeUndefined();
     expect(body).toMatchObject({
       status: 'ACTIVE',
       visitsUsed: 0,

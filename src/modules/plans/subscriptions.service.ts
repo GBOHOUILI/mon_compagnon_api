@@ -26,6 +26,15 @@ export interface Usage {
   credits: VisitCredit[];
 }
 
+/** What the companion earns is the margin: a family never receives it. */
+function withoutMargin<T extends { plan?: { companionFeeXof: number } }>(
+  subscription: T,
+) {
+  if (!subscription.plan) return subscription;
+  const { companionFeeXof: _fee, ...plan } = subscription.plan;
+  return { ...subscription, plan };
+}
+
 @Injectable()
 export class SubscriptionsService {
   constructor(
@@ -61,7 +70,9 @@ export class SubscriptionsService {
       plan.id,
     );
     await this.billing.openFirstCycle(sub.id, plan.priceXof);
-    return (await this.subscriptions.findBySenior(seniorId)) ?? sub;
+    return withoutMargin(
+      (await this.subscriptions.findBySenior(seniorId)) ?? sub,
+    );
   }
 
   async view(seniorId: string, userId: string) {
@@ -71,7 +82,7 @@ export class SubscriptionsService {
     const { subscription, used, left, credits } = usage;
     const fee = await this.settings.get('extraVisitPlatformFeeXof');
     return {
-      ...subscription,
+      ...withoutMargin(subscription),
       extraVisitPriceXof: subscription.plan.companionFeeXof + fee,
       visitsUsed: used,
       visitsLeft: left,

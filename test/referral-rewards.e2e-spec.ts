@@ -315,6 +315,67 @@ describe('referral rewards (e2e)', () => {
     expect(await pot(own.circleId)).toBe(2200);
   });
 
+  it('rejects a sponsor paid on the number of the family they brought', async () => {
+    await program({
+      referrerRole: 'AFFILIATE',
+      rewardKind: 'CASH',
+      referrerRewardXof: 0,
+      commissionPercent: 10,
+      commissionMonths: 3,
+    });
+    const affiliate = await register('AFFILIATE');
+    const { referred } = await qualifiedFamily(affiliate);
+    await affiliate.agent
+      .put('/api/v1/payout-account')
+      .send({ momoNumber: referred.phone, momoOperator: 'MTN' })
+      .expect(200);
+    await rewards.tick(new Date());
+    const referral = await referralOf(referred.id);
+    expect(referral).toMatchObject({
+      status: 'REJECTED',
+      rejectReason: 'Same payout number',
+    });
+    expect(referral.rewards).toEqual([]);
+  });
+
+  it('warns marketing when a held reward looks like a self-referral', async () => {
+    await program({
+      referrerRole: 'AFFILIATE',
+      rewardKind: 'CASH',
+      referrerRewardXof: 0,
+      commissionPercent: 10,
+      commissionMonths: 3,
+    });
+    const old = await register('AFFILIATE');
+    await prisma.user.update({
+      where: { id: old.id },
+      data: { createdAt: new Date(Date.now() - 3 * DAY) },
+    });
+    const fresh = await register('AFFILIATE');
+    const a = await qualifiedFamily(old);
+    const b = await qualifiedFamily(fresh);
+    await rewards.tick(new Date());
+    // The number is set after the referral qualified: too late to reject.
+    await fresh.agent
+      .put('/api/v1/payout-account')
+      .send({ momoNumber: b.referred.phone, momoOperator: 'MTN' })
+      .expect(200);
+    const mk = await adminAgent(app, ['MARKETING']);
+    const { body } = await mk.agent
+      .get('/api/v1/admin/referral-rewards')
+      .expect(200);
+    const signalsOf = (referredId: string) =>
+      body.find(
+        (r: { referred: { id: string } }) => r.referred.id === referredId,
+      ).signals;
+    expect(signalsOf(a.referred.id)).toEqual([]);
+    expect(signalsOf(b.referred.id)).toEqual([
+      'SAME_PAYOUT_NUMBER',
+      'NEW_SPONSOR',
+    ]);
+    expect(JSON.stringify(body)).not.toContain(b.referred.phone);
+  });
+
   it('leaves a referral without program alone', async () => {
     const sponsor = await register();
     const { referred } = await qualifiedFamily(sponsor);

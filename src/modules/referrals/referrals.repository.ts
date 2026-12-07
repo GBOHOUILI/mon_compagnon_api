@@ -56,6 +56,8 @@ export class ReferralsRepository {
         referredRole: referred.role,
       },
       select: { id: true, referrerRole: true },
+      // Seeded data can hold two active programs for a pair: the newest wins.
+      orderBy: { createdAt: 'desc' },
     });
     const program =
       programs.find((p) => p.referrerRole === own) ?? programs[0] ?? null;
@@ -73,6 +75,7 @@ export class ReferralsRepository {
         referrerRole: 'AFFILIATE',
         referredRole: 'FAMILY',
       },
+      orderBy: { createdAt: 'desc' },
       select: { referredDiscountPercent: true, referredDiscountXof: true },
     });
   }
