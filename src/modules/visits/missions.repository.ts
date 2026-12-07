@@ -132,7 +132,33 @@ export class MissionsRepository {
             })),
           });
       }
-      return tx.visit.findUnique({ where: { id: input.visitId } });
+      const visit = await tx.visit.findUniqueOrThrow({
+        where: { id: input.visitId },
+        include: {
+          subscription: {
+            select: { plan: { select: { companionFeeXof: true } } },
+          },
+        },
+      });
+      // The debt is born with the visit's end: both or neither.
+      const feeXof = visit.subscription?.plan.companionFeeXof ?? 0;
+      if (feeXof > 0)
+        await this.ledger.postIn(tx, {
+          kind: 'VISIT_EARNED',
+          referenceId: visit.id,
+          entries: [
+            { account: { type: 'PLATFORM_REVENUE' }, amountXof: -feeXof },
+            {
+              account: {
+                type: 'COMPANION_PAYABLE',
+                ownerId: visit.companionId,
+              },
+              amountXof: feeXof,
+            },
+          ],
+        });
+      const { subscription: _plan, ...done } = visit;
+      return done;
     });
   }
 
