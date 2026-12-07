@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
-import { beninDate } from './benin-time.js';
+import { beninDate } from '../../core/common/benin-time.js';
 import { addMonth, BillingService } from './billing.service.js';
 import { BillingRepository } from './billing.repository.js';
 import { CyclesRepository } from './cycles.repository.js';

@@ -12,7 +12,7 @@ import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
-import { beninMonthStart } from './benin-time.js';
+import { beninMonthStart } from '../../core/common/benin-time.js';
 import { BillingRepository } from './billing.repository.js';
 import { shares } from './shares.js';
 
