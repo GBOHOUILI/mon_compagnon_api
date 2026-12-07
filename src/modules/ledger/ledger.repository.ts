@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import type { AccountRef, Posting } from './ledger.types.js';
+import type { AccountRef, LedgerLine, Posting } from './ledger.types.js';
 
 const isUniqueViolation = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
@@ -78,6 +78,67 @@ export class LedgerRepository {
         account: { select: { type: true, ownerId: true } },
       },
     });
+  }
+
+  /** Owned accounts of a type that hold a positive balance. */
+  async positiveBalances(
+    type: AccountRef['type'],
+  ): Promise<{ ownerId: string; balanceXof: number }[]> {
+    const rows = await this.prisma.$queryRaw<
+      { owner_id: string; balance: bigint }[]
+    >`
+      SELECT a."owner_id", SUM(e."amount_xof") AS balance
+      FROM "billing"."ledger_entries" e
+      JOIN "billing"."ledger_accounts" a ON a."id" = e."account_id"
+      WHERE a."type" = ${type}::"billing"."LedgerAccountType" AND a."owner_id" IS NOT NULL
+      GROUP BY a."owner_id"
+      HAVING SUM(e."amount_xof") > 0
+      ORDER BY a."owner_id"`;
+    return rows.map((r) => ({
+      ownerId: r.owner_id,
+      balanceXof: Number(r.balance),
+    }));
+  }
+
+  /** Sum of every account of a type, owned or not. */
+  async total(type: AccountRef['type'], since?: Date): Promise<number> {
+    const { _sum } = await this.prisma.ledgerEntry.aggregate({
+      _sum: { amountXof: true },
+      where: {
+        account: { type },
+        transaction: since ? { createdAt: { gte: since } } : undefined,
+      },
+    });
+    return _sum.amountXof ?? 0;
+  }
+
+  /** What moved an account after `since` (and up to `until`), oldest first. */
+  async entriesSince(
+    ref: AccountRef,
+    since: Date | null,
+    until: Date | null = null,
+  ): Promise<LedgerLine[]> {
+    const rows = await this.prisma.ledgerEntry.findMany({
+      where: {
+        account: { type: ref.type, ownerId: ref.ownerId ?? null },
+        transaction: {
+          createdAt: { gt: since ?? undefined, lte: until ?? undefined },
+        },
+      },
+      select: {
+        amountXof: true,
+        transaction: {
+          select: { kind: true, referenceId: true, createdAt: true },
+        },
+      },
+      orderBy: { transaction: { createdAt: 'asc' } },
+    });
+    return rows.map((r) => ({
+      kind: r.transaction.kind,
+      referenceId: r.transaction.referenceId,
+      amountXof: r.amountXof,
+      at: r.transaction.createdAt,
+    }));
   }
 
   // ON CONFLICT DO NOTHING: a concurrent creation must not abort the caller's transaction.
