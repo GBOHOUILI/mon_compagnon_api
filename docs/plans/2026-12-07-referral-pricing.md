@@ -54,7 +54,7 @@
 
 - [ ] **Step 1: Tests**
   - a companion registering with a code → no referral row; a family registering with a companion's code and only an `AFFILIATE→FAMILY` program → referral carries that program;
-  - `FIRST_PAYMENT`: paid cycle, no visit → `QUALIFIED`, one `COMMISSION` of 10 % (3 500 on a 35 000 plan in the fixture, or 2 200 on 22 000), second and third cycles earn, fourth does not; referrer `FAMILY` → `CREDIT`, referrer `COMPANION` with profile → `CASH` in `COMPANION_PAYABLE`, attached to the next payout draft and `PAID` when sent (replaces the removed companion-bonus test);
+  - `FIRST_PAYMENT`: paid cycle, no visit → `QUALIFIED`, one `COMMISSION` of 2 200 (10 % of the fixture's 22 000 plan), second and third cycles earn, fourth does not; referrer `FAMILY` → `CREDIT`, referrer `COMPANION` with profile → `CASH` in `COMPANION_PAYABLE`, attached to the next payout draft and `PAID` when sent (replaces the removed companion-bonus test);
   - **code `  nade01 ` in lower case with spaces attaches; own code → no referral; sign-up 201 in both cases**;
   - **senior referred into a circle already paid → stays `PENDING`, no welcome credit**;
   - welcome: program 10 %, holder chooses a 22 000 plan → pot 2 200, `missingXof` 19 800; **choosing again → still 2 200; holder and senior both referred → one credit (the holder's)**; fixed + percent add up;
