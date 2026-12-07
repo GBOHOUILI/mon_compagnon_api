@@ -101,7 +101,9 @@ par un index unique partiel.
   brouillon par compte dont la dette est positive, au moins égale au réglage
   `payoutMinXof` (0 par défaut), et qui a un numéro Mobile Money. Montant =
   solde de la dette à cet instant. La finance peut aussi lancer la création
-  à la main ; relancer ne crée rien en double.
+  à la main ; relancer ne crée rien en double. Un brouillon resté non validé
+  est recalculé sur le solde du moment à chaque création ; un versement
+  validé ne change plus.
 - **Détail affiché** : les écritures du compte depuis le dernier versement
   envoyé (visites, primes, parts d'annulation tardive).
 - **Validation** (`FINANCE`) : `DRAFT` → `APPROVED`. Le montant ne change plus.
@@ -126,8 +128,9 @@ facturation), jamais dans le chemin d'un paiement ou d'une visite. Chaque
 étape est rejouable sans effet double.
 
 **Qualification** d'un parrainage `PENDING` qui a un programme :
-- `FIRST_PAID_VISIT` : un cercle dont le filleul est titulaire a un cycle
-  payé et une visite terminée.
+- `FIRST_PAID_VISIT` : un cercle dont le filleul est titulaire (ou dont il
+  est le senior, pour un filleul senior) a un cycle payé et une visite
+  terminée. Partout ci-dessous, « cercle du filleul » désigne ce cercle.
 - `COMPANION_VISITS` : le filleul est accompagnant vérifié et a terminé
   `qualifyCount` visites.
 
@@ -143,8 +146,8 @@ parrain, `HELD`, disponible à `maintenant + holdDays`.
   est membre ; sans cercle, la récompense reste `HELD` jusqu'à ce qu'il en
   ait un ;
 - accompagnant : prime (`CASH`) de `referrerRewardXof`, ajoutée à sa dette ;
-- affilié ou code de campagne avec commission : pas de montant fixe ; à
-  chaque cycle payé d'un cercle dont le filleul est titulaire, pour les
+- programme avec `commissionPercent` (prévu pour les affiliés) : pas de
+  montant fixe ; à chaque cycle payé du cercle du filleul, pour les
   `commissionMonths` premiers cycles, une récompense `CASH` de
   ⌊montant du cycle × `commissionPercent` ÷ 100⌋, `HELD` pendant `holdDays`.
   Un code de campagne n'a pas de propriétaire : aucune récompense de parrain.
@@ -230,6 +233,12 @@ admin, comme les autres.
 - Texte du SMS de versement.
 - L'admin « Paiements » et le revenu du mois passent en données réelles dans
   ce lot.
+
+## Reprise de l'existant
+
+Les visites terminées avant ce lot n'ont pas d'écriture `VISIT_EARNED`. Il
+n'y a que des données de démo : le seed crée l'écriture de la visite de démo,
+aucune reprise en production n'est nécessaire.
 
 ## Laissé au constructeur
 
