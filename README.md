@@ -232,3 +232,31 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
 - En dev, `PAYMENT_PROVIDER=fake` : le front propose « Simuler le paiement ».
   Avec KkiaPay en sandbox, numéros de test : MTN `97000000` (succès),
   `97000002` (solde insuffisant), Moov `95000000` (succès).
+
+## Versements et récompenses (`payouts`, `referrals`)
+
+- Chaque visite terminée crée une **dette** envers l'accompagnant, du montant
+  `companionFeeXof` de la formule (écriture `VISIT_EARNED`). La part
+  accompagnant d'une annulation tardive s'y ajoute.
+- **Versement manuel tracé** : le lundi à 6 h (Bénin), un brouillon est créé
+  par dette positive qui a un numéro Mobile Money (`payoutMinXof` fixe un
+  minimum). La finance valide (`/admin/payouts/:id/approve`), envoie l'argent
+  à la main, puis saisit la référence de l'opérateur (`/sent`) : la dette est
+  soldée (`PAYOUT`) et le bénéficiaire reçoit un SMS. Un échec (`/failed`) ne
+  passe aucune écriture ; la dette repart au lot suivant. Aucun prestataire
+  n'est appelé.
+- Un brouillon suit la dette jusqu'à sa validation ; un versement validé ne
+  change plus (montant et numéro). Valider un brouillon dont la dette a bougé
+  est refusé : il faut régénérer.
+- **Parrainage** : toutes les 15 minutes, les parrainages sont qualifiés
+  (premier mois payé + première visite, ou N visites pour un accompagnant),
+  ou refusés (même cercle, plafond mensuel). La récompense est retenue
+  `holdDays` jours, puis libérée : avoir dans la cagnotte (famille, senior),
+  dette versée avec le lot suivant (accompagnant, affilié). Au-dessus de
+  `rewardAutoApproveMaxXof` (0 par défaut : toujours), elle attend une
+  validation `MARKETING` (`/admin/referral-rewards`).
+- Un programme avec `commissionPercent` verse à l'affilié ce pourcentage de
+  chaque mois payé, pendant `commissionMonths` mois. La remise de bienvenue
+  (`referredDiscountXof`) est créditée dans la cagnotte du filleul quand il
+  choisit sa première formule.
+- Chiffres finance : `GET /admin/finance/summary`, `GET /admin/payments`.

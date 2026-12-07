@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { beninMonthStart } from '../../core/common/benin-time.js';
 import { CLOCK, type Clock } from '../../core/common/clock.js';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type {
@@ -237,6 +238,24 @@ export class PayoutsService {
       entityId: id,
       metadata: { note },
     });
+  }
+
+  /** Where the money stands, for finance. */
+  async summary() {
+    const [revenueMonthXof, companionDebtXof, affiliateDebtXof, potsXof] =
+      await Promise.all([
+        this.ledger.total('PLATFORM_REVENUE', beninMonthStart(this.now())),
+        this.ledger.total('COMPANION_PAYABLE'),
+        this.ledger.total('AFFILIATE_PAYABLE'),
+        this.ledger.total('CIRCLE_POT'),
+      ]);
+    return {
+      revenueMonthXof,
+      companionDebtXof,
+      affiliateDebtXof,
+      potsXof,
+      payoutsToSend: await this.payouts.count('APPROVED'),
+    };
   }
 
   /** What a companion is owed, why, and what was already transferred. */

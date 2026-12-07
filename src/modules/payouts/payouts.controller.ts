@@ -75,6 +75,12 @@ export class PayoutsController {
     return this.payouts.failed(id, dto.note, u.id);
   }
 
+  @RequirePermission(AdminPermission.FINANCE)
+  @Get('admin/finance/summary')
+  summary() {
+    return this.payouts.summary();
+  }
+
   @Roles(Role.COMPANION)
   @Get('companions/me/earnings')
   earnings(@CurrentUser() user: AuthUser) {

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../core/config/env.js';
 import { LedgerModule } from '../ledger/ledger.module.js';
+import { AdminPaymentsController } from './admin-payments.controller.js';
 import { PaymentsController } from './payments.controller.js';
 import { PaymentsRepository } from './payments.repository.js';
 import { PaymentsService } from './payments.service.js';
@@ -11,7 +12,7 @@ import { PAYMENT_PROVIDER } from './providers/payment.provider.js';
 
 @Module({
   imports: [LedgerModule],
-  controllers: [PaymentsController],
+  controllers: [PaymentsController, AdminPaymentsController],
   providers: [
     PaymentsService,
     PaymentsRepository,
