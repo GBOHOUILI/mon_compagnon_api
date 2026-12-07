@@ -36,6 +36,21 @@ export class LedgerService {
     return this.ledger.lockPotIn(tx, circleId);
   }
 
+  /** Whether a posting moved money on this account. */
+  async touchedIn(
+    tx: Prisma.TransactionClient,
+    kind: string,
+    referenceId: string,
+    ref: AccountRef,
+  ): Promise<boolean> {
+    const entries = await this.ledger.entriesOf(tx, kind, referenceId);
+    return entries.some(
+      (e) =>
+        e.account.type === ref.type &&
+        (e.account.ownerId ?? undefined) === ref.ownerId,
+    );
+  }
+
   /** Posts the exact opposite of an earlier posting; false when there was none. */
   async reverseIn(
     tx: Prisma.TransactionClient,

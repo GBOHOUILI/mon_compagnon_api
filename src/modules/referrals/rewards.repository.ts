@@ -257,6 +257,13 @@ export class RewardsRepository {
     );
   }
 
+  welcomeOf(referralId: string) {
+    return this.prisma.referralReward.findFirst({
+      where: { referralId, type: 'WELCOME' },
+      select: { id: true },
+    });
+  }
+
   /** False when the welcome reward already existed. */
   async createWelcomeIn(
     tx: Prisma.TransactionClient,

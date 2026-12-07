@@ -53,6 +53,8 @@ export class SubscriptionsService {
     if (!plan) throw new NotFoundException('Plan not found');
     // First plan ever: a referred client gets their welcome discount in the pot.
     if (!current) await this.rewards.grantWelcome(circleId, plan.priceXof);
+    else if (current.status === 'PENDING')
+      await this.rewards.adjustWelcome(circleId, plan.priceXof);
     const sub = await this.subscriptions.upsertPending(
       seniorId,
       circleId,

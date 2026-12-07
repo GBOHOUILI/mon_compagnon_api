@@ -571,7 +571,8 @@ describe('referral rewards (e2e)', () => {
       .put(`/api/v1/seniors/${family.seniorId}/subscription`)
       .send({ planCode: 'PREMIUM_2026' })
       .expect(200);
-    expect(await pot(family.circleId)).toBe(2200);
+    // The discount follows the plan that will be paid, not the first one clicked.
+    expect(await pot(family.circleId)).toBe(3500);
     const welcome = await prisma.referralReward.findMany({
       where: { type: 'WELCOME' },
     });
@@ -579,9 +580,26 @@ describe('referral rewards (e2e)', () => {
     expect(welcome[0]).toMatchObject({
       kind: 'CREDIT',
       status: 'PAID',
-      amountXof: 2200,
+      amountXof: 3500,
       beneficiaryId: referred.id,
     });
+    await referred.agent
+      .put(`/api/v1/seniors/${family.seniorId}/subscription`)
+      .send({ planCode: 'STANDARD_2026' })
+      .expect(200);
+    expect(await pot(family.circleId)).toBe(2200);
+    expect(
+      await app.get(LedgerService).balance({ type: 'MARKETING_EXPENSE' }),
+    ).toBe(-2200);
+
+    // A second parent of the same holder: the discount was already used.
+    const second = await withSenior(referred);
+    await referred.agent
+      .put(`/api/v1/seniors/${second.seniorId}/subscription`)
+      .send({ planCode: 'PREMIUM_2026' })
+      .expect(200);
+    expect(await pot(second.circleId)).toBe(0);
+    expect(await pot(family.circleId)).toBe(2200);
 
     const alone = await withSenior(await register());
     expect(await pot(alone.circleId)).toBe(0);
