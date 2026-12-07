@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import * as argon2 from 'argon2';
 import { AppModule } from '../app.module.js';
+import { LedgerService } from '../modules/ledger/ledger.service.js';
 import { FieldCipher } from '../core/crypto/field-cipher.js';
 import { PrismaService } from '../core/prisma/prisma.service.js';
 import { Role } from '../generated/prisma/client.js';
@@ -313,6 +314,41 @@ if (
   });
 }
 console.log('Seeded billing demo data');
+
+// Payout demo: Julienne has a (fictional) Mobile Money number, and every
+// finished visit is owed to her like a visit finished through the API.
+if (!companion.momoNumberEnc)
+  await prisma.companionProfile.update({
+    where: { id: companion.id },
+    data: {
+      momoNumberEnc: cipher.encrypt('+2290197000003'),
+      momoOperator: 'MTN',
+    },
+  });
+const ledger = app.get(LedgerService);
+const finished = await prisma.visit.findMany({
+  where: { companionId: companion.id, status: 'DONE' },
+  include: { subscription: { include: { plan: true } } },
+});
+for (const v of finished) {
+  const feeXof = v.subscription?.plan.companionFeeXof ?? 0;
+  const posted = await prisma.ledgerTransaction.findUnique({
+    where: { kind_referenceId: { kind: 'VISIT_EARNED', referenceId: v.id } },
+  });
+  if (feeXof > 0 && !posted)
+    await ledger.post({
+      kind: 'VISIT_EARNED',
+      referenceId: v.id,
+      entries: [
+        { account: { type: 'PLATFORM_REVENUE' }, amountXof: -feeXof },
+        {
+          account: { type: 'COMPANION_PAYABLE', ownerId: companion.id },
+          amountXof: feeXof,
+        },
+      ],
+    });
+}
+console.log('Seeded payout demo data');
 
 // Referral demo: personal codes, and one inactive program per pair with
 // amounts left at 0 until the cost rework fixes them.

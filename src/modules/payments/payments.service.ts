@@ -50,6 +50,11 @@ export class PaymentsService {
     this.listeners.push(listener);
   }
 
+  async received() {
+    const rows = await this.payments.lastSucceeded(50);
+    return rows.map(({ circle, ...p }) => ({ ...p, senior: circle.senior }));
+  }
+
   checkout() {
     return this.provider.checkout();
   }

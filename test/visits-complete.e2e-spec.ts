@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { LedgerService } from '../src/modules/ledger/ledger.service.js';
 import { createTestApp, resetDatabase, signUp } from './app.js';
 import {
   GOOD,
@@ -56,6 +57,34 @@ describe('visit completion (e2e)', () => {
     expect(Buffer.from(check.noteEnc!).toString('latin1')).not.toContain(
       'Genou',
     );
+  });
+
+  it('owes the plan fee to the companion, once per finished visit', async () => {
+    const s = await setup(false);
+    const owed = () =>
+      app.get(LedgerService).balance({
+        type: 'COMPANION_PAYABLE',
+        ownerId: s.companion.companionId,
+      });
+    expect(await owed()).toBe(0);
+    await s.complete({ report: REPORT }).expect(200);
+    expect(await owed()).toBe(2500);
+    await s.complete({ report: REPORT }).expect(409);
+    expect(await owed()).toBe(2500);
+
+    const extra = await visitInProgress(s, 3);
+    await s.prisma.visit.update({
+      where: { id: extra.id },
+      data: { kind: 'EXTRA' },
+    });
+    await s.companion.agent
+      .post(`/api/v1/visits/${extra.id}/complete`)
+      .send({ report: REPORT })
+      .expect(200);
+    expect(await owed()).toBe(5000);
+    expect(
+      await app.get(LedgerService).balance({ type: 'PLATFORM_REVENUE' }),
+    ).toBe(-5000);
   });
 
   it('requires the check when the senior consented', async () => {

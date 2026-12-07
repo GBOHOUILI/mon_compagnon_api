@@ -68,6 +68,8 @@ model User {
   sponsoredBy      Referral?         @relation("referred")
   referrals        Referral[]        @relation("referrer")
   payments         Payment[]
+  payouts          Payout[]
+  payoutAccount    PayoutAccount?
 
   @@map("users")
   @@schema("identity")
@@ -679,9 +681,15 @@ model ReferralReward {
   ledgerTransactionId String?         @map("ledger_transaction_id") @db.Uuid
   payoutId            String?         @map("payout_id") @db.Uuid
   approvedBy          String?         @map("approved_by") @db.Uuid
+  type                RewardType
+  // What earned it: the referral (REFERRER, WELCOME) or the paid cycle (COMMISSION).
+  sourceId            String          @map("source_id") @db.Uuid
+  cancelReason        String?         @map("cancel_reason")
   createdAt           DateTime        @default(now()) @map("created_at")
 
+  @@unique([referralId, type, sourceId])
   @@index([beneficiaryId])
+  @@index([status, availableAt])
   @@map("referral_rewards")
   @@schema("growth")
 }
@@ -725,6 +733,8 @@ enum LedgerAccountType {
   CIRCLE_POT
   COMPANION_PAYABLE
   PLATFORM_REVENUE
+  AFFILIATE_PAYABLE
+  MARKETING_EXPENSE
 
   @@schema("billing")
 }
@@ -776,7 +786,8 @@ model BillingCycle {
 model LedgerAccount {
   id      String            @id @default(uuid()) @db.Uuid
   type    LedgerAccountType
-  // Circle (CIRCLE_POT) or companion profile (COMPANION_PAYABLE); null for platform accounts.
+  // Circle (CIRCLE_POT), companion profile (COMPANION_PAYABLE) or affiliate user
+  // (AFFILIATE_PAYABLE); null for platform accounts.
   ownerId String?           @map("owner_id") @db.Uuid
   entries LedgerEntry[]
 
@@ -809,5 +820,59 @@ model LedgerEntry {
 
   @@index([accountId])
   @@map("ledger_entries")
+  @@schema("billing")
+}
+
+enum RewardType {
+  REFERRER
+  WELCOME
+  COMMISSION
+
+  @@schema("growth")
+}
+
+enum PayoutStatus {
+  DRAFT
+  APPROVED
+  SENT
+  FAILED
+
+  @@schema("billing")
+}
+
+model Payout {
+  id             String            @id @default(uuid()) @db.Uuid
+  payeeId        String            @map("payee_id") @db.Uuid
+  payee          User              @relation(fields: [payeeId], references: [id], onDelete: Restrict)
+  accountType    LedgerAccountType @map("account_type")
+  accountOwnerId String            @map("account_owner_id") @db.Uuid
+  amountXof      Int               @map("amount_xof")
+  status         PayoutStatus      @default(DRAFT)
+  // Copied when drafted, frozen at approval: the number finance actually pays.
+  momoNumberEnc  Bytes             @map("momo_number_enc")
+  momoOperator   String            @map("momo_operator")
+  // The operator's transfer id, typed by finance: one transfer pays one payout.
+  operatorRef    String?           @unique @map("operator_ref")
+  approvedBy     String?           @map("approved_by") @db.Uuid
+  sentBy         String?           @map("sent_by") @db.Uuid
+  failureNote    String?           @map("failure_note")
+  approvedAt     DateTime?         @map("approved_at")
+  sentAt         DateTime?         @map("sent_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@map("payouts")
+  @@schema("billing")
+}
+
+model PayoutAccount {
+  userId        String   @id @map("user_id") @db.Uuid
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  momoNumberEnc Bytes    @map("momo_number_enc")
+  momoOperator  String   @map("momo_operator")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("payout_accounts")
   @@schema("billing")
 }

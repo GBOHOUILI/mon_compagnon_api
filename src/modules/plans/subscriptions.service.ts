@@ -1,3 +1,4 @@
+import { RewardsService } from '../referrals/rewards.service.js';
 import {
   ConflictException,
   Inject,
@@ -33,6 +34,7 @@ export class SubscriptionsService {
     private readonly access: CircleAccess,
     private readonly billing: BillingService,
     private readonly settings: SettingsService,
+    private readonly rewards: RewardsService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -49,6 +51,8 @@ export class SubscriptionsService {
       throw new ConflictException('Change of plan comes with billing');
     const plan = await this.plans.findActiveByCode(planCode);
     if (!plan) throw new NotFoundException('Plan not found');
+    // First plan ever: a referred holder gets their welcome discount in the pot.
+    if (!current) await this.rewards.grantWelcome(userId, circleId);
     const sub = await this.subscriptions.upsertPending(
       seniorId,
       circleId,

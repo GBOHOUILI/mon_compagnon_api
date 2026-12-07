@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { LedgerRepository } from './ledger.repository.js';
-import type { AccountRef, Posting } from './ledger.types.js';
+import type { AccountRef, LedgerLine, Posting } from './ledger.types.js';
 
 /** At least two non-zero integer entries that sum to zero. */
 export function assertBalanced(p: Posting): void {
@@ -61,6 +61,22 @@ export class LedgerService {
 
   balance(ref: AccountRef, tx?: Prisma.TransactionClient): Promise<number> {
     return this.ledger.balance(ref, tx);
+  }
+
+  positiveBalances(type: 'COMPANION_PAYABLE' | 'AFFILIATE_PAYABLE') {
+    return this.ledger.positiveBalances(type);
+  }
+
+  total(type: AccountRef['type'], since?: Date): Promise<number> {
+    return this.ledger.total(type, since);
+  }
+
+  entriesSince(
+    ref: AccountRef,
+    since: Date | null,
+    until: Date | null = null,
+  ): Promise<LedgerLine[]> {
+    return this.ledger.entriesSince(ref, since, until);
   }
 
   potBalance(circleId: string, tx?: Prisma.TransactionClient): Promise<number> {

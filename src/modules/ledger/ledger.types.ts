@@ -8,3 +8,10 @@ export type Posting = {
   createdBy?: string;
   entries: { account: AccountRef; amountXof: number }[];
 };
+
+export type LedgerLine = {
+  kind: string;
+  referenceId: string | null;
+  amountXof: number;
+  at: Date;
+};

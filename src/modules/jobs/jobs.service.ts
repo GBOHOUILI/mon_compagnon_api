@@ -8,8 +8,12 @@ import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
 import type { Env } from '../../core/config/env.js';
 import { BillingScheduler } from '../billing/billing.scheduler.js';
+import { PayoutsService } from '../payouts/payouts.service.js';
+import { RewardsService } from '../referrals/rewards.service.js';
 
 const BILLING_TICK = 'billing-tick';
+const PAYOUTS_WEEKLY = 'payouts-weekly';
+const REWARDS_TICK = 'rewards-tick';
 
 /** Scheduled work on pg-boss: the queue lives in Postgres, no Redis. */
 @Injectable()
@@ -20,6 +24,8 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly billing: BillingScheduler,
+    private readonly payouts: PayoutsService,
+    private readonly rewards: RewardsService,
   ) {}
 
   async onModuleInit() {
@@ -31,6 +37,15 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     await this.boss.schedule(BILLING_TICK, '*/15 * * * *');
     await this.boss.work(BILLING_TICK, () => this.billing.tick(new Date()));
     this.logger.log('billing tick scheduled every 15 minutes');
+    await this.boss.createQueue(REWARDS_TICK);
+    await this.boss.schedule(REWARDS_TICK, '*/15 * * * *');
+    await this.boss.work(REWARDS_TICK, () => this.rewards.tick(new Date()));
+    // Monday 06:00 in Bénin (UTC+1, no daylight saving).
+    await this.boss.createQueue(PAYOUTS_WEEKLY);
+    await this.boss.schedule(PAYOUTS_WEEKLY, '0 5 * * 1');
+    await this.boss.work(PAYOUTS_WEEKLY, async () => {
+      await this.payouts.generate();
+    });
   }
 
   async onApplicationShutdown() {

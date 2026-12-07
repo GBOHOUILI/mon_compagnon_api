@@ -1,0 +1,344 @@
+import { randomUUID } from 'node:crypto';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { CLOCK, type Clock } from '../../core/common/clock.js';
+import type {
+  Payout,
+  Prisma,
+  ReferralReward,
+  RewardStatus,
+} from '../../generated/prisma/client.js';
+import { LedgerService } from '../ledger/ledger.service.js';
+import type { AccountRef } from '../ledger/ledger.types.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { beninMonthStart } from '../../core/common/benin-time.js';
+import { AuditService } from '../audit/audit.service.js';
+import {
+  type ReferralWithTerms,
+  RewardsRepository,
+} from './rewards.repository.js';
+
+const DAY_MS = 86_400_000;
+
+/** Families and seniors can only be paid in pot credit (no e-money). */
+const kindFor = (referral: ReferralWithTerms) =>
+  referral.referrer?.role === 'FAMILY' || referral.referrer?.role === 'SENIOR'
+    ? ('CREDIT' as const)
+    : ('CASH' as const);
+
+type Outcome = 'qualified' | 'Same circle' | 'Monthly cap reached' | null;
+
+/**
+ * Turns referrals into rewards. Everything runs from a scheduled tick, never
+ * in the path of a payment or a visit, and every step can be replayed.
+ */
+@Injectable()
+export class RewardsService {
+  private readonly logger = new Logger('Rewards');
+
+  constructor(
+    private readonly rewards: RewardsRepository,
+    private readonly audit: AuditService,
+    private readonly ledger: LedgerService,
+    private readonly settings: SettingsService,
+    @Inject(CLOCK) private readonly now: Clock,
+  ) {}
+
+  async tick(now: Date): Promise<void> {
+    await this.qualify(now);
+    await this.commissions();
+    await this.release(now);
+  }
+
+  private async qualify(now: Date): Promise<void> {
+    for (const referral of await this.rewards.pending()) {
+      try {
+        if (!(await this.ruleMet(referral))) continue;
+        const outcome = await this.decide(referral, now);
+        if (!outcome) continue;
+        await this.audit.record({
+          actorId: null,
+          action:
+            outcome === 'qualified'
+              ? 'referral.qualified'
+              : 'referral.rejected',
+          entity: 'Referral',
+          entityId: referral.id,
+          metadata: outcome === 'qualified' ? undefined : { reason: outcome },
+        });
+      } catch (e) {
+        // One broken referral must not hold back the others.
+        this.logger.error(
+          `referral ${referral.id} not evaluated: ${(e as Error).message}`,
+        );
+      }
+    }
+  }
+
+  private async ruleMet(referral: ReferralWithTerms): Promise<boolean> {
+    const program = referral.program!;
+    if (program.qualifyRule === 'COMPANION_VISITS')
+      return (
+        (await this.rewards.companionVisits(referral.referredId)) >=
+        program.qualifyCount
+      );
+    const circle = await this.rewards.circleOf(referral.referredId);
+    return circle
+      ? this.rewards.paidAndVisited(circle, referral.createdAt)
+      : false;
+  }
+
+  /** Null when another run already settled this referral. */
+  private decide(referral: ReferralWithTerms, now: Date): Promise<Outcome> {
+    const program = referral.program!;
+    const { referrerId } = referral;
+    return this.rewards.transaction(async (tx) => {
+      // The sponsor's lock first: the monthly cap counts across their referrals.
+      if (referrerId) await this.rewards.lockReferralIn(tx, referrerId);
+      await this.rewards.lockReferralIn(tx, referral.id);
+      const { status } = await this.rewards.statusIn(tx, referral.id);
+      if (status !== 'PENDING') return null;
+      if (referrerId) {
+        if (await this.rewards.shareCircle(referrerId, referral.referredId)) {
+          await this.rewards.rejectIn(tx, referral.id, 'Same circle');
+          return 'Same circle';
+        }
+        // A cap of 0 means no cap.
+        const cap = program.monthlyCapPerReferrer;
+        const used = await this.rewards.qualifiedSince(
+          referrerId,
+          beninMonthStart(now),
+        );
+        if (cap > 0 && used >= cap) {
+          await this.rewards.rejectIn(tx, referral.id, 'Monthly cap reached');
+          return 'Monthly cap reached';
+        }
+      }
+      await this.rewards.qualifyIn(tx, referral.id, now);
+      const fixed = !(program.commissionPercent ?? 0);
+      if (referrerId && fixed && program.referrerRewardXof > 0)
+        await this.rewards.createIn(tx, {
+          referralId: referral.id,
+          programId: program.id,
+          type: 'REFERRER',
+          sourceId: referral.id,
+          beneficiaryId: referrerId,
+          kind: kindFor(referral),
+          amountXof: program.referrerRewardXof,
+          availableAt: new Date(now.getTime() + program.holdDays * DAY_MS),
+        });
+      return 'qualified';
+    });
+  }
+
+  private async commissions(): Promise<void> {
+    for (const referral of await this.rewards.earningCommission()) {
+      const program = referral.program!;
+      const circle = await this.rewards.circleOf(referral.referredId);
+      if (!circle) continue;
+      const cycles = await this.rewards.firstCycles(
+        circle.id,
+        program.commissionMonths ?? 1,
+        referral.createdAt,
+      );
+      await this.rewards.createMissing(
+        cycles
+          .filter((c) => c.status === 'PAID' && c.settledAt)
+          .map((c) => ({
+            referralId: referral.id,
+            programId: program.id,
+            type: 'COMMISSION' as const,
+            sourceId: c.id,
+            beneficiaryId: referral.referrerId!,
+            kind: kindFor(referral),
+            amountXof: Math.floor(
+              (c.amountDueXof * (program.commissionPercent ?? 0)) / 100,
+            ),
+            availableAt: new Date(
+              c.settledAt!.getTime() + program.holdDays * DAY_MS,
+            ),
+          }))
+          .filter((r) => r.amountXof > 0),
+      );
+    }
+  }
+
+  /**
+   * A held reward whose hold is over becomes money: pot credit for a family,
+   * debt for a companion or an affiliate. Above the auto-approval threshold
+   * it waits for marketing.
+   */
+  private async release(now: Date): Promise<void> {
+    const autoMax = await this.settings.get('rewardAutoApproveMaxXof');
+    for (const due of await this.rewards.due(now)) {
+      if (due.amountXof > autoMax && !due.approvedBy) continue;
+      try {
+        const destination = await this.destination(due);
+        if (!destination) continue;
+        await this.rewards.transaction(async (tx) => {
+          const reward = await this.rewards.lockRewardIn(tx, due.id);
+          if (reward.status !== 'HELD') return;
+          const ledgerTransactionId = await this.postIn(
+            tx,
+            reward,
+            destination,
+          );
+          await this.rewards.updateIn(tx, reward.id, {
+            status: reward.kind === 'CREDIT' ? 'PAID' : 'AVAILABLE',
+            ledgerTransactionId,
+          });
+          await this.rewards.rewardedIn(tx, reward.referralId);
+        });
+      } catch (e) {
+        this.logger.error(
+          `reward ${due.id} not released: ${(e as Error).message}`,
+        );
+      }
+    }
+  }
+
+  /** Null while the beneficiary has nowhere to receive it: the reward waits. */
+  private async destination(
+    reward: ReferralReward,
+  ): Promise<AccountRef | null> {
+    if (reward.kind === 'CREDIT') {
+      const circleId = await this.rewards.creditCircle(reward.beneficiaryId);
+      return circleId ? { type: 'CIRCLE_POT', ownerId: circleId } : null;
+    }
+    const user = await this.rewards.beneficiary(reward.beneficiaryId);
+    if (user?.role === 'AFFILIATE')
+      return { type: 'AFFILIATE_PAYABLE', ownerId: reward.beneficiaryId };
+    return user?.companionProfile
+      ? { type: 'COMPANION_PAYABLE', ownerId: user.companionProfile.id }
+      : null;
+  }
+
+  private postIn(
+    tx: Prisma.TransactionClient,
+    reward: { id: string; amountXof: number },
+    destination: AccountRef,
+  ): Promise<string> {
+    return this.ledger.postIn(tx, {
+      kind: 'REFERRAL_REWARD',
+      referenceId: reward.id,
+      entries: [
+        { account: destination, amountXof: reward.amountXof },
+        {
+          account: { type: 'MARKETING_EXPENSE' },
+          amountXof: -reward.amountXof,
+        },
+      ],
+    });
+  }
+
+  /** Payout hook: released cash rewards are paid by the payee's next payout. */
+  attachToPayoutIn(tx: Prisma.TransactionClient, payout: Payout) {
+    return this.rewards.attachToPayoutIn(tx, payout.payeeId, payout.id);
+  }
+
+  /** Payout hook: the transfer was made, its rewards are paid. */
+  paidWithPayoutIn(tx: Prisma.TransactionClient, payout: Payout) {
+    return this.rewards.paidWithPayoutIn(tx, payout.id);
+  }
+
+  /**
+   * Welcome discount of a referred holder, credited to the circle's pot the
+   * first time they choose a plan. Once per referral, without hold.
+   */
+  async grantWelcome(userId: string, circleId: string): Promise<void> {
+    const referral = await this.rewards.welcomeTerms(userId);
+    if (!referral?.program) return;
+    const amountXof = referral.program.referredDiscountXof;
+    await this.rewards.transaction(async (tx) => {
+      const id = randomUUID();
+      const created = await this.rewards.createWelcomeIn(tx, {
+        id,
+        referralId: referral.id,
+        programId: referral.program!.id,
+        type: 'WELCOME',
+        sourceId: referral.id,
+        beneficiaryId: userId,
+        kind: 'CREDIT',
+        amountXof,
+        status: 'PAID',
+        availableAt: this.now(),
+      });
+      if (!created) return;
+      const ledgerTransactionId = await this.postIn(
+        tx,
+        { id, amountXof },
+        { type: 'CIRCLE_POT', ownerId: circleId },
+      );
+      await this.rewards.updateIn(tx, id, { ledgerTransactionId });
+    });
+  }
+
+  async list(status?: RewardStatus) {
+    const rows = await this.rewards.list(status);
+    const people = new Map(
+      (await this.rewards.people(rows.map((r) => r.beneficiaryId))).map((u) => [
+        u.id,
+        u,
+      ]),
+    );
+    return rows.map((r) => {
+      const who = people.get(r.beneficiaryId);
+      return {
+        id: r.id,
+        type: r.type,
+        kind: r.kind,
+        amountXof: r.amountXof,
+        status: r.status,
+        availableAt: r.availableAt,
+        approved: r.approvedBy !== null,
+        cancelReason: r.cancelReason,
+        createdAt: r.createdAt,
+        beneficiary: {
+          firstName: who?.firstName ?? '',
+          lastName: who?.lastName ?? '',
+          role: who?.role ?? null,
+        },
+        referred: r.referral.referred,
+        program: r.program,
+      };
+    });
+  }
+
+  async approve(id: string, adminId: string): Promise<void> {
+    await this.require(id);
+    if (!(await this.rewards.approveHeld(id, adminId)))
+      throw new ConflictException('Reward is not held');
+    await this.audit.record({
+      actorId: adminId,
+      action: 'reward.approved',
+      entity: 'ReferralReward',
+      entityId: id,
+    });
+    // Approved after its hold: no reason to wait for the next tick.
+    await this.release(this.now());
+  }
+
+  async cancel(id: string, reason: string, adminId: string): Promise<void> {
+    await this.require(id);
+    if (!(await this.rewards.cancelHeld(id, reason)))
+      throw new ConflictException('Reward can no longer be cancelled');
+    await this.audit.record({
+      actorId: adminId,
+      action: 'reward.cancelled',
+      entity: 'ReferralReward',
+      entityId: id,
+      metadata: { reason },
+    });
+  }
+
+  private async require(id: string) {
+    const reward = await this.rewards.find(id);
+    if (!reward) throw new NotFoundException('Reward not found');
+    return reward;
+  }
+}

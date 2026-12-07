@@ -31,6 +31,25 @@ export class PaymentsRepository {
     return tx.payment.findUnique({ where: { id } });
   }
 
+  /** The last payments received, for finance. */
+  lastSucceeded(take: number) {
+    return this.prisma.payment.findMany({
+      where: { status: 'SUCCEEDED' },
+      orderBy: { confirmedAt: 'desc' },
+      take,
+      select: {
+        id: true,
+        amountXof: true,
+        provider: true,
+        confirmedAt: true,
+        payer: { select: { firstName: true, lastName: true } },
+        circle: {
+          select: { senior: { select: { firstName: true, lastName: true } } },
+        },
+      },
+    });
+  }
+
   pendingWithRef(since: Date) {
     return this.prisma.payment.findMany({
       where: {

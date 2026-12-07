@@ -53,4 +53,14 @@ export class UpdateSettingsDto implements Partial<Settings> {
   @IsInt()
   @Min(0)
   extraVisitPlatformFeeXof?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  payoutMinXof?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  rewardAutoApproveMaxXof?: number;
 }
