@@ -88,6 +88,17 @@ export class ReferralsService {
     });
   }
 
+  /** Public check of a promo code before sign-up; an unknown code is no error. */
+  async check(rawCode: string) {
+    const code = await this.referrals.activeCode(rawCode.trim().toUpperCase());
+    const terms = code ? await this.referrals.promoTerms() : null;
+    return {
+      valid: code !== null,
+      discountPercent: terms?.referredDiscountPercent ?? 0,
+      discountXof: terms?.referredDiscountXof ?? 0,
+    };
+  }
+
   /** Never throws: used right after a sign-up. */
   async attachQuietly(
     referredId: string,

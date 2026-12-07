@@ -248,15 +248,26 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
 - Un brouillon suit la dette jusqu'à sa validation ; un versement validé ne
   change plus (montant et numéro). Valider un brouillon dont la dette a bougé
   est refusé : il faut régénérer.
-- **Parrainage** : toutes les 15 minutes, les parrainages sont qualifiés
-  (premier mois payé + première visite, ou N visites pour un accompagnant),
-  ou refusés (même cercle, plafond mensuel). La récompense est retenue
-  `holdDays` jours, puis libérée : avoir dans la cagnotte (famille, senior),
-  dette versée avec le lot suivant (accompagnant, affilié). Au-dessus de
+- **Parrainage par code promo** : tout compte a un code. Seuls une famille
+  ou un senior peuvent être parrainés ; le code se saisit à l'inscription
+  (`GET /referral-codes/:code`, public, dit s'il est valide et ce qu'il
+  donne). Le programme appliqué est celui du couple exact de rôles, sinon le
+  programme `AFFILIATE` → rôle du filleul, qui vaut pour tout apporteur.
+- Toutes les 15 minutes, les parrainages sont qualifiés (règle
+  `FIRST_PAYMENT` : un mois payé après le parrainage, dans un cercle qui
+  n'avait jamais payé avant) ou refusés (même cercle, plafond mensuel).
+- `commissionPercent` verse à l'apporteur ce pourcentage de chaque mois payé,
+  pendant `commissionMonths` mois. La commission est retenue `holdDays`
+  jours, puis libérée : avoir dans la cagnotte (famille, senior), dette
+  versée avec le lot suivant (accompagnant, partenaire). Au-dessus de
   `rewardAutoApproveMaxXof` (0 par défaut : toujours), elle attend une
   validation `MARKETING` (`/admin/referral-rewards`).
-- Un programme avec `commissionPercent` verse à l'affilié ce pourcentage de
-  chaque mois payé, pendant `commissionMonths` mois. La remise de bienvenue
-  (`referredDiscountXof`) est créditée dans la cagnotte du filleul quand il
-  choisit sa première formule.
+- La remise de bienvenue (`referredDiscountXof` + `referredDiscountPercent`
+  du prix de la formule) est créditée dans la cagnotte au premier choix de
+  formule du cercle, pour le parrainage du titulaire, sinon du senior.
+- Données de démo : formules Essentiel (35 000, 4 visites), Confort (65 000,
+  8 visites), Sérénité (90 000, 12 visites), accompagnant 4 000 la visite ;
+  programmes `PROMO_FAMILY_2026` et `PROMO_SENIOR_2026` (10 % sur 3 mois,
+  remise de 10 %). Frais plateforme d'une visite en plus : 5 000 par défaut ;
+  minimum de versement : 2 000.
 - Chiffres finance : `GET /admin/finance/summary`, `GET /admin/payments`.

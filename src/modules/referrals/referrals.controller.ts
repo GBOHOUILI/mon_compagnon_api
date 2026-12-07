@@ -8,10 +8,12 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   type AuthUser,
   CurrentUser,
 } from '../../core/common/auth/current-user.decorator.js';
+import { Public } from '../../core/common/auth/public.decorator.js';
 import { RequirePermission } from '../../core/common/auth/permissions.decorator.js';
 import { Roles } from '../../core/common/auth/roles.decorator.js';
 import { AdminPermission, Role } from '../../generated/prisma/client.js';
@@ -36,6 +38,14 @@ export class ReferralsController {
   async mine(@CurrentUser() user: AuthUser) {
     const me = await this.users.findById(user.id);
     return this.referrals.mine(user.id, me?.firstName ?? '');
+  }
+
+  // Typed in the sign-up form: open, but not a way to enumerate codes.
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('referral-codes/:code')
+  check(@Param('code') code: string) {
+    return this.referrals.check(code);
   }
 
   @RequirePermission(AdminPermission.MARKETING)

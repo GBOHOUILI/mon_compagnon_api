@@ -598,29 +598,32 @@ enum RewardStatus {
 enum QualifyRule {
   FIRST_PAID_VISIT
   COMPANION_VISITS
+  FIRST_PAYMENT
 
   @@schema("growth")
 }
 
 /// Reward rules; never edited once used: a new program replaces it.
 model ReferralProgram {
-  id                    String           @id @default(uuid()) @db.Uuid
-  code                  String           @unique
-  referrerRole          Role             @map("referrer_role")
-  referredRole          Role             @map("referred_role")
-  rewardKind            RewardKind       @map("reward_kind")
-  referrerRewardXof     Int              @default(0) @map("referrer_reward_xof")
-  referredDiscountXof   Int              @default(0) @map("referred_discount_xof")
-  commissionPercent     Int?             @map("commission_percent")
-  commissionMonths      Int?             @map("commission_months")
-  qualifyRule           QualifyRule      @map("qualify_rule")
-  qualifyCount          Int              @default(1) @map("qualify_count")
-  holdDays              Int              @default(14) @map("hold_days")
-  monthlyCapPerReferrer Int              @map("monthly_cap_per_referrer")
-  active                Boolean          @default(true)
-  createdAt             DateTime         @default(now()) @map("created_at")
-  rewards               ReferralReward[]
-  referrals             Referral[]
+  id                      String           @id @default(uuid()) @db.Uuid
+  code                    String           @unique
+  referrerRole            Role             @map("referrer_role")
+  referredRole            Role             @map("referred_role")
+  rewardKind              RewardKind       @map("reward_kind")
+  referrerRewardXof       Int              @default(0) @map("referrer_reward_xof")
+  referredDiscountXof     Int              @default(0) @map("referred_discount_xof")
+  // Share of the first plan price credited to the referred's pot.
+  referredDiscountPercent Int              @default(0) @map("referred_discount_percent")
+  commissionPercent       Int?             @map("commission_percent")
+  commissionMonths        Int?             @map("commission_months")
+  qualifyRule             QualifyRule      @map("qualify_rule")
+  qualifyCount            Int              @default(1) @map("qualify_count")
+  holdDays                Int              @default(14) @map("hold_days")
+  monthlyCapPerReferrer   Int              @map("monthly_cap_per_referrer")
+  active                  Boolean          @default(true)
+  createdAt               DateTime         @default(now()) @map("created_at")
+  rewards                 ReferralReward[]
+  referrals               Referral[]
 
   @@map("referral_programs")
   @@schema("growth")

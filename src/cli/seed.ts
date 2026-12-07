@@ -141,23 +141,31 @@ if (
 }
 console.log('Seeded care demo data');
 
-// Visits demo: pilot plans (values to revise in the cost rework), an active
-// Standard subscription, one finished visit and one confirmed next week.
+// Visits demo: the 2026 grid (2 h visits, companion paid 4 000 a visit), an
+// active Essentiel subscription, one finished visit and one confirmed next week.
 for (const plan of [
   {
-    code: 'STANDARD_2026',
-    name: 'Standard',
-    priceXof: 22000,
+    code: 'ESSENTIEL_2026',
+    name: 'Essentiel',
+    priceXof: 35000,
     visitsIncluded: 4,
-    companionFeeXof: 2500,
+    companionFeeXof: 4000,
     wellbeingHistory: false,
   },
   {
-    code: 'PREMIUM_2026',
-    name: 'Premium',
-    priceXof: 35000,
-    visitsIncluded: 6,
-    companionFeeXof: 2500,
+    code: 'CONFORT_2026',
+    name: 'Confort',
+    priceXof: 65000,
+    visitsIncluded: 8,
+    companionFeeXof: 4000,
+    wellbeingHistory: true,
+  },
+  {
+    code: 'SERENITE_2026',
+    name: 'Sérénité',
+    priceXof: 90000,
+    visitsIncluded: 12,
+    companionFeeXof: 4000,
     wellbeingHistory: true,
   },
 ])
@@ -166,6 +174,11 @@ for (const plan of [
     create: plan,
     update: {},
   });
+// The first pilot grid is no longer sold; its subscribers keep their plan.
+await prisma.plan.updateMany({
+  where: { code: { in: ['STANDARD_2026', 'PREMIUM_2026'] } },
+  data: { active: false },
+});
 
 const senior = await prisma.seniorProfile.findUniqueOrThrow({
   where: { userId: adjovi.id },
@@ -185,15 +198,15 @@ const at9 = (days: number) => {
 if (
   !(await prisma.subscription.findUnique({ where: { seniorId: senior.id } }))
 ) {
-  const standard = await prisma.plan.findUniqueOrThrow({
-    where: { code: 'STANDARD_2026' },
+  const essentiel = await prisma.plan.findUniqueOrThrow({
+    where: { code: 'ESSENTIEL_2026' },
   });
   const start = new Date(Date.now() - 10 * DAY);
   const sub = await prisma.subscription.create({
     data: {
       seniorId: senior.id,
       circleId: senior.circle!.id,
-      planId: standard.id,
+      planId: essentiel.id,
       status: 'ACTIVE',
       currentPeriodStart: start,
       currentPeriodEnd: new Date(start.getTime() + 30 * DAY),
@@ -355,36 +368,38 @@ console.log('Seeded payout demo data');
 const referrals = app.get(ReferralsService);
 for (const user of [nadege, adjovi, julienne])
   await referrals.ensureCode(user.id, user.firstName);
-for (const program of [
-  {
-    code: 'FAMILY_FAMILY_2026',
-    referrerRole: Role.FAMILY,
-    referredRole: Role.FAMILY,
-    rewardKind: 'CREDIT' as const,
-    qualifyRule: 'FIRST_PAID_VISIT' as const,
-  },
-  {
-    code: 'COMPANION_COMPANION_2026',
-    referrerRole: Role.COMPANION,
-    referredRole: Role.COMPANION,
-    rewardKind: 'CASH' as const,
-    qualifyRule: 'COMPANION_VISITS' as const,
-    qualifyCount: 5,
-  },
-  {
-    code: 'AFFILIATE_FAMILY_2026',
-    referrerRole: Role.AFFILIATE,
-    referredRole: Role.FAMILY,
-    rewardKind: 'CASH' as const,
-    qualifyRule: 'FIRST_PAID_VISIT' as const,
-    commissionPercent: 0,
-    commissionMonths: 3,
-  },
-])
+// Anyone brings a family or a senior with their code: 10 % of each of the
+// first three paid months, and 10 % off the first month for who they bring.
+for (const [code, referredRole] of [
+  ['PROMO_FAMILY_2026', Role.FAMILY],
+  ['PROMO_SENIOR_2026', Role.SENIOR],
+] as const)
   await prisma.referralProgram.upsert({
-    where: { code: program.code },
-    create: { ...program, monthlyCapPerReferrer: 0, active: false },
+    where: { code },
+    create: {
+      code,
+      referrerRole: Role.AFFILIATE,
+      referredRole,
+      rewardKind: 'CASH',
+      qualifyRule: 'FIRST_PAYMENT',
+      commissionPercent: 10,
+      commissionMonths: 3,
+      referredDiscountPercent: 10,
+      monthlyCapPerReferrer: 0,
+    },
     update: {},
   });
+await prisma.referralProgram.updateMany({
+  where: {
+    code: {
+      in: [
+        'FAMILY_FAMILY_2026',
+        'COMPANION_COMPANION_2026',
+        'AFFILIATE_FAMILY_2026',
+      ],
+    },
+  },
+  data: { active: false },
+});
 console.log('Seeded visits and referral demo data');
 await app.close();

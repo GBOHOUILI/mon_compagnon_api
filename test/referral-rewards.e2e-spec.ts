@@ -7,10 +7,9 @@ import { LedgerService } from '../src/modules/ledger/ledger.service.js';
 import { PayoutsService } from '../src/modules/payouts/payouts.service.js';
 import { RewardsService } from '../src/modules/referrals/rewards.service.js';
 import { adminAgent, createTestApp, resetDatabase, smsCode } from './app.js';
-import { localSlot, seedPlans, verifiedCompanion } from './fixtures.js';
+import { seedPlans } from './fixtures.js';
 
 const DAY = 86_400_000;
-const REPORT = 'Promenade au marché, bonne humeur, repas pris en entier.';
 
 type Role = 'FAMILY' | 'SENIOR' | 'COMPANION' | 'AFFILIATE';
 let n = 0;
@@ -19,7 +18,6 @@ describe('referral rewards (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let rewards: RewardsService;
-  let days: number;
   let paid: number;
   beforeAll(async () => {
     app = await createTestApp();
@@ -29,7 +27,6 @@ describe('referral rewards (e2e)', () => {
   beforeEach(async () => {
     await resetDatabase(app);
     await seedPlans(app);
-    days = 1;
     paid = 0;
   });
   afterAll(() => app.close());
@@ -67,7 +64,7 @@ describe('referral rewards (e2e)', () => {
         referredRole: 'FAMILY',
         rewardKind: 'CREDIT',
         referrerRewardXof: 2000,
-        qualifyRule: 'FIRST_PAID_VISIT',
+        qualifyRule: 'FIRST_PAYMENT',
         monthlyCapPerReferrer: 5,
         ...over,
       })
@@ -107,48 +104,21 @@ describe('referral rewards (e2e)', () => {
       .expect(200);
   }
 
-  type Companion = Awaited<ReturnType<typeof verifiedCompanion>>;
-
-  async function visitDone(f: Family, companion: Companion) {
-    days += 1;
-    const { body: visit } = await f.holder.agent
-      .post(`/api/v1/seniors/${f.seniorId}/visits`)
-      .send({ companionId: companion.companionId, start: localSlot(days) })
-      .expect(201);
-    await companion.agent.post(`/api/v1/visits/${visit.id}/accept`).expect(200);
-    const start = new Date(Date.now() - 10 * 60_000 - days * 1000);
-    await prisma.visit.update({
-      where: { id: visit.id },
-      data: {
-        scheduledStart: start,
-        scheduledEnd: new Date(start.getTime() + 7.2e6),
-      },
-    });
-    await companion.agent
-      .post(`/api/v1/visits/${visit.id}/check-in`)
-      .expect(200);
-    await companion.agent
-      .post(`/api/v1/visits/${visit.id}/complete`)
-      .send({ report: REPORT })
-      .expect(200);
-  }
-
   const referralOf = (referredId: string) =>
     prisma.referral.findUniqueOrThrow({
       where: { referredId },
       include: { rewards: true },
     });
 
-  /** A sponsor, and a family they brought that paid and had a visit. */
+  /** A sponsor, and a family they brought that paid its first month. */
   async function qualifiedFamily(sponsor: Account) {
     const referred = await register('FAMILY', await sponsor.code());
     const family = await withSenior(referred);
     await pay(family);
-    await visitDone(family, await verifiedCompanion(app));
     return { referred, family };
   }
 
-  it('qualifies a family after its first payment and first visit', async () => {
+  it('qualifies a family once it has paid a month, without any visit', async () => {
     await program();
     const sponsor = await register();
     const referred = await register('FAMILY', await sponsor.code());
@@ -157,11 +127,10 @@ describe('referral rewards (e2e)', () => {
     expect((await referralOf(referred.id)).status).toBe('PENDING');
 
     const family = await withSenior(referred);
-    await pay(family);
     await rewards.tick(now);
     expect((await referralOf(referred.id)).status).toBe('PENDING');
 
-    await visitDone(family, await verifiedCompanion(app));
+    await pay(family);
     await rewards.tick(now);
     const referral = await referralOf(referred.id);
     expect(referral.status).toBe('QUALIFIED');
@@ -227,50 +196,15 @@ describe('referral rewards (e2e)', () => {
     });
   });
 
-  it('qualifies a companion after the visits the program asks for', async () => {
-    await program({
-      referrerRole: 'COMPANION',
-      referredRole: 'COMPANION',
-      rewardKind: 'CASH',
-      referrerRewardXof: 3000,
-      qualifyRule: 'COMPANION_VISITS',
-      qualifyCount: 2,
+  it('leaves a program with a retired rule alone', async () => {
+    await program();
+    await prisma.referralProgram.updateMany({
+      data: { qualifyRule: 'FIRST_PAID_VISIT' },
     });
-    const sponsor = await register('COMPANION');
-    const referred = await register('COMPANION', await sponsor.code());
-    const profile = await prisma.companionProfile.create({
-      data: {
-        userId: referred.id,
-        city: 'Cotonou',
-        languages: ['fr'],
-        verificationStatus: 'VERIFIED',
-        verifiedAt: new Date(),
-        availability: {
-          create: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
-            weekday,
-            startMin: 7 * 60,
-            endMin: 19 * 60,
-          })),
-        },
-      },
-    });
-    const companion = { ...referred, companionId: profile.id };
-    const family = await withSenior(await register());
-    await pay(family);
-    await visitDone(family, companion);
+    const sponsor = await register();
+    const { referred } = await qualifiedFamily(sponsor);
     await rewards.tick(new Date());
     expect((await referralOf(referred.id)).status).toBe('PENDING');
-
-    await visitDone(family, companion);
-    await rewards.tick(new Date());
-    const referral = await referralOf(referred.id);
-    expect(referral.status).toBe('QUALIFIED');
-    expect(referral.rewards[0]).toMatchObject({
-      type: 'REFERRER',
-      kind: 'CASH',
-      amountXof: 3000,
-      beneficiaryId: sponsor.id,
-    });
   });
 
   it('earns an affiliate a commission per paid month, a set number of times', async () => {
@@ -279,7 +213,7 @@ describe('referral rewards (e2e)', () => {
       rewardKind: 'CASH',
       referrerRewardXof: 0,
       commissionPercent: 10,
-      commissionMonths: 2,
+      commissionMonths: 3,
     });
     const affiliate = await register('AFFILIATE');
     const { referred, family } = await qualifiedFamily(affiliate);
@@ -318,40 +252,27 @@ describe('referral rewards (e2e)', () => {
     await rewards.tick(now);
     await paidCycle(2);
     await rewards.tick(now);
+    await paidCycle(3);
+    await rewards.tick(now);
     referral = await referralOf(referred.id);
-    expect(referral.rewards.map((r) => r.amountXof)).toEqual([2200, 2200]);
+    expect(referral.rewards.map((r) => r.amountXof)).toEqual([
+      2200, 2200, 2200,
+    ]);
   });
 
-  it('ignores payments and visits made before the referral', async () => {
-    await program({ referredRole: 'SENIOR' });
-    const sponsor = await register();
-    // A circle that paid and was visited before its senior ever signed up.
-    const family = await withSenior(await register());
-    await pay(family);
-    await visitDone(family, await verifiedCompanion(app));
-    const senior = await register('SENIOR', await sponsor.code());
-    await prisma.seniorProfile.update({
-      where: { id: family.seniorId },
-      data: { userId: senior.id },
-    });
-    await rewards.tick(new Date());
-    expect((await referralOf(senior.id)).status).toBe('PENDING');
-  });
-
-  it('pays no commission on months paid before the referral', async () => {
+  it('never rewards a senior whose circle was already paying', async () => {
     await program({
       referrerRole: 'AFFILIATE',
       referredRole: 'SENIOR',
       rewardKind: 'CASH',
       referrerRewardXof: 0,
       commissionPercent: 10,
-      commissionMonths: 2,
+      commissionMonths: 3,
+      referredDiscountPercent: 10,
     });
     const affiliate = await register('AFFILIATE');
     const family = await withSenior(await register());
     await pay(family);
-    const companion = await verifiedCompanion(app);
-    await visitDone(family, companion);
     const senior = await register('SENIOR', await affiliate.code());
     await prisma.seniorProfile.update({
       where: { id: family.seniorId },
@@ -360,6 +281,7 @@ describe('referral rewards (e2e)', () => {
     const sub = await prisma.subscription.findUniqueOrThrow({
       where: { seniorId: family.seniorId },
     });
+    // The next month is paid after the referral: still not the sponsor's doing.
     const settledAt = new Date();
     await prisma.billingCycle.create({
       data: {
@@ -370,14 +292,10 @@ describe('referral rewards (e2e)', () => {
         settledAt,
       },
     });
-    await visitDone(family, companion);
     await rewards.tick(new Date());
     const referral = await referralOf(senior.id);
-    expect(referral.status).toBe('QUALIFIED');
-    expect(referral.rewards).toHaveLength(1);
-    expect(referral.rewards[0].availableAt).toEqual(
-      new Date(settledAt.getTime() + 14 * DAY),
-    );
+    expect(referral.status).toBe('PENDING');
+    expect(referral.rewards).toEqual([]);
   });
 
   it('pays a family commission as pot credit', async () => {
@@ -486,13 +404,13 @@ describe('referral rewards (e2e)', () => {
     expect(await pot(own.circleId)).toBe(2000);
   });
 
-  it('adds a companion bonus to the debt and pays it with the payout', async () => {
+  it('pays a companion who brought a family with their next payout', async () => {
     await program({
-      referrerRole: 'COMPANION',
-      referredRole: 'COMPANION',
+      referrerRole: 'AFFILIATE',
       rewardKind: 'CASH',
-      referrerRewardXof: 3000,
-      qualifyRule: 'COMPANION_VISITS',
+      referrerRewardXof: 0,
+      commissionPercent: 10,
+      commissionMonths: 3,
     });
     await autoApprove(5000);
     const sponsor = await register('COMPANION');
@@ -505,40 +423,27 @@ describe('referral rewards (e2e)', () => {
         momoOperator: 'MTN',
       },
     });
-    const referred = await register('COMPANION', await sponsor.code());
-    const profile = await prisma.companionProfile.create({
-      data: {
-        userId: referred.id,
-        city: 'Cotonou',
-        languages: ['fr'],
-        verificationStatus: 'VERIFIED',
-        verifiedAt: new Date(),
-        availability: {
-          create: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
-            weekday,
-            startMin: 7 * 60,
-            endMin: 19 * 60,
-          })),
-        },
-      },
-    });
-    const family = await withSenior(await register());
-    await pay(family);
-    await visitDone(family, { ...referred, companionId: profile.id });
+    const { referred } = await qualifiedFamily(sponsor);
+    expect((await referralOf(referred.id)).programId).toBeTruthy();
     await rewards.tick(new Date());
+    expect(await rewardOf(referred.id)).toMatchObject({
+      type: 'COMMISSION',
+      kind: 'CASH',
+      amountXof: 2200,
+    });
     await rewards.tick(in15Days());
     expect((await rewardOf(referred.id)).status).toBe('AVAILABLE');
     const debt = {
       type: 'COMPANION_PAYABLE' as const,
       ownerId: sponsorProfile.id,
     };
-    expect(await app.get(LedgerService).balance(debt)).toBe(3000);
+    expect(await app.get(LedgerService).balance(debt)).toBe(2200);
 
     await app.get(PayoutsService).generate();
     const draft = await prisma.payout.findFirstOrThrow({
       where: { payeeId: sponsor.id },
     });
-    expect(draft.amountXof).toBe(3000);
+    expect(draft.amountXof).toBe(2200);
     expect((await rewardOf(referred.id)).payoutId).toBe(draft.id);
 
     const finance = await adminAgent(app, ['FINANCE']);
@@ -546,7 +451,7 @@ describe('referral rewards (e2e)', () => {
       .get('/api/v1/admin/payouts')
       .expect(200);
     expect(list[0].lines).toEqual([
-      expect.objectContaining({ kind: 'REFERRAL_REWARD', amountXof: 3000 }),
+      expect.objectContaining({ kind: 'REFERRAL_REWARD', amountXof: 2200 }),
     ]);
     await finance.agent
       .post(`/api/v1/admin/payouts/${draft.id}/approve`)
@@ -652,21 +557,22 @@ describe('referral rewards (e2e)', () => {
   });
 
   it('credits the welcome discount when the referred chooses a first plan', async () => {
-    await program({ referredDiscountXof: 3000 });
+    await program({ referredDiscountPercent: 10 });
     const sponsor = await register();
     const referred = await register('FAMILY', await sponsor.code());
     const family = await withSenior(referred);
-    expect(await pot(family.circleId)).toBe(3000);
+    expect(await pot(family.circleId)).toBe(2200);
     const { body } = await referred.agent
       .get(`/api/v1/seniors/${family.seniorId}/pot`)
       .expect(200);
-    expect(body.cycle.missingXof).toBe(19000);
+    expect(body.cycle.missingXof).toBe(19800);
 
     await referred.agent
       .put(`/api/v1/seniors/${family.seniorId}/subscription`)
       .send({ planCode: 'PREMIUM_2026' })
       .expect(200);
-    expect(await pot(family.circleId)).toBe(3000);
+    // The discount follows the plan that will be paid, not the first one clicked.
+    expect(await pot(family.circleId)).toBe(3500);
     const welcome = await prisma.referralReward.findMany({
       where: { type: 'WELCOME' },
     });
@@ -674,11 +580,85 @@ describe('referral rewards (e2e)', () => {
     expect(welcome[0]).toMatchObject({
       kind: 'CREDIT',
       status: 'PAID',
-      amountXof: 3000,
+      amountXof: 3500,
       beneficiaryId: referred.id,
     });
+    await referred.agent
+      .put(`/api/v1/seniors/${family.seniorId}/subscription`)
+      .send({ planCode: 'STANDARD_2026' })
+      .expect(200);
+    expect(await pot(family.circleId)).toBe(2200);
+    expect(
+      await app.get(LedgerService).balance({ type: 'MARKETING_EXPENSE' }),
+    ).toBe(-2200);
+
+    // A second parent of the same holder: the discount was already used.
+    const second = await withSenior(referred);
+    await referred.agent
+      .put(`/api/v1/seniors/${second.seniorId}/subscription`)
+      .send({ planCode: 'PREMIUM_2026' })
+      .expect(200);
+    expect(await pot(second.circleId)).toBe(0);
+    expect(await pot(family.circleId)).toBe(2200);
 
     const alone = await withSenior(await register());
     expect(await pot(alone.circleId)).toBe(0);
+  });
+
+  it('adds the fixed and the percent welcome discounts', async () => {
+    await program({ referredDiscountXof: 3000, referredDiscountPercent: 10 });
+    const sponsor = await register();
+    const family = await withSenior(
+      await register('FAMILY', await sponsor.code()),
+    );
+    expect(await pot(family.circleId)).toBe(5200);
+  });
+
+  /** A circle whose senior has an account, before any plan is chosen. */
+  async function circleWithSeniorAccount(holder: Account, senior: Account) {
+    const { body } = await holder.agent
+      .post('/api/v1/seniors')
+      .send({ firstName: 'Afiavi', lastName: 'Adjovi', city: 'Cotonou' })
+      .expect(201);
+    const seniorId = body.id as string;
+    await prisma.seniorProfile.update({
+      where: { id: seniorId },
+      data: { userId: senior.id },
+    });
+    await holder.agent
+      .put(`/api/v1/seniors/${seniorId}/subscription`)
+      .send({ planCode: 'STANDARD_2026' })
+      .expect(200);
+    const circle = await prisma.careCircle.findUniqueOrThrow({
+      where: { seniorId },
+    });
+    return circle.id;
+  }
+
+  it('credits a referred senior when their holder chooses the plan', async () => {
+    await program({ referredRole: 'SENIOR', referredDiscountPercent: 10 });
+    const sponsor = await register();
+    const senior = await register('SENIOR', await sponsor.code());
+    const circleId = await circleWithSeniorAccount(await register(), senior);
+    expect(await pot(circleId)).toBe(2200);
+    expect(
+      await prisma.referralReward.findFirstOrThrow({
+        where: { type: 'WELCOME' },
+      }),
+    ).toMatchObject({ beneficiaryId: senior.id });
+  });
+
+  it('credits one welcome discount when holder and senior were both referred', async () => {
+    await program({ referredDiscountPercent: 10 });
+    await program({ referredRole: 'SENIOR', referredDiscountPercent: 10 });
+    const sponsor = await register();
+    const holder = await register('FAMILY', await sponsor.code());
+    const senior = await register('SENIOR', await sponsor.code());
+    const circleId = await circleWithSeniorAccount(holder, senior);
+    expect(await pot(circleId)).toBe(2200);
+    const welcome = await prisma.referralReward.findMany({
+      where: { type: 'WELCOME' },
+    });
+    expect(welcome.map((w) => w.beneficiaryId)).toEqual([holder.id]);
   });
 });

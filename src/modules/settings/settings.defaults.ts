@@ -9,8 +9,8 @@ export const SETTING_DEFAULTS = {
   checkInEarlyMinutes: 30,
   billingLeadDays: 10,
   holderGraceDays: 5,
-  extraVisitPlatformFeeXof: 2500,
-  payoutMinXof: 0,
+  extraVisitPlatformFeeXof: 5000,
+  payoutMinXof: 2000,
   rewardAutoApproveMaxXof: 0,
 } as const;
 

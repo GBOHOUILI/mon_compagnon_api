@@ -14,7 +14,7 @@ let n = 0;
 async function register(
   app: INestApplication,
   referralCode?: string,
-  role: 'FAMILY' | 'COMPANION' | 'AFFILIATE' = 'FAMILY',
+  role: 'FAMILY' | 'SENIOR' | 'COMPANION' | 'AFFILIATE' = 'FAMILY',
 ) {
   n += 1;
   const phone = `+22901${String(50000000 + n).padStart(8, '0')}`;
@@ -49,11 +49,14 @@ describe('referrals (e2e)', () => {
     const again = await a.agent.get('/api/v1/referrals/me').expect(200);
     expect(again.body.code).toBe(me.code);
 
-    await register(app, me.code.toLowerCase(), 'COMPANION');
+    // Typed by hand: lower case, spaces around. Companions are not referred.
+    await register(app, `  ${me.code.toLowerCase()} `);
+    await register(app, me.code, 'COMPANION');
+    await register(app, me.code, 'AFFILIATE');
     const { body } = await a.agent.get('/api/v1/referrals/me').expect(200);
     expect(body.referrals).toEqual([
       expect.objectContaining({
-        role: 'COMPANION',
+        role: 'FAMILY',
         status: 'PENDING',
         lastInitial: 'T.',
       }),
@@ -147,7 +150,7 @@ describe('referrals (e2e)', () => {
           referredRole,
           rewardKind: 'CREDIT',
           referrerRewardXof: 2000,
-          qualifyRule: 'FIRST_PAID_VISIT',
+          qualifyRule: 'FIRST_PAYMENT',
           monthlyCapPerReferrer: 5,
         })
         .expect(201);
@@ -189,11 +192,29 @@ describe('referrals (e2e)', () => {
         rewardKind: 'CREDIT',
         referrerRewardXof: 5000,
         referredDiscountXof: 5000,
-        qualifyRule: 'FIRST_PAID_VISIT',
+        qualifyRule: 'FIRST_PAYMENT',
         monthlyCapPerReferrer: 5,
       })
       .expect(201);
     expect(prog).toMatchObject({ holdDays: 14, qualifyCount: 1, active: true });
+    const { body: promo } = await mk.agent
+      .post('/api/v1/admin/referral-programs')
+      .send({
+        code: 'PROMO_FAMILY_TEST',
+        referrerRole: 'AFFILIATE',
+        referredRole: 'FAMILY',
+        rewardKind: 'CASH',
+        commissionPercent: 10,
+        commissionMonths: 3,
+        referredDiscountPercent: 10,
+        qualifyRule: 'FIRST_PAYMENT',
+        monthlyCapPerReferrer: 0,
+      })
+      .expect(201);
+    expect(promo).toMatchObject({
+      referredDiscountPercent: 10,
+      qualifyRule: 'FIRST_PAYMENT',
+    });
     await mk.agent
       .patch(`/api/v1/admin/referral-programs/${prog.id}`)
       .send({ referrerRewardXof: 1 })
@@ -205,7 +226,9 @@ describe('referrals (e2e)', () => {
     const { body } = await mk.agent
       .get('/api/v1/admin/referral-programs')
       .expect(200);
-    expect(body[0].active).toBe(false);
+    expect(body.find((p: { id: string }) => p.id === prog.id).active).toBe(
+      false,
+    );
   });
 
   it('keeps on each referral the program active at sign-up', async () => {
@@ -222,12 +245,11 @@ describe('referrals (e2e)', () => {
         referredRole: 'FAMILY',
         rewardKind: 'CREDIT',
         referrerRewardXof: 2000,
-        qualifyRule: 'FIRST_PAID_VISIT',
+        qualifyRule: 'FIRST_PAYMENT',
         monthlyCapPerReferrer: 5,
       })
       .expect(201);
     const after = await register(app, codeA);
-    const companion = await register(app, codeA, 'COMPANION');
     await mk.agent
       .patch(`/api/v1/admin/referral-programs/${program.id}`)
       .send({ active: false })
@@ -237,6 +259,87 @@ describe('referrals (e2e)', () => {
         .programId;
     expect(await programOf(before.id)).toBeNull();
     expect(await programOf(after.id)).toBe(program.id);
-    expect(await programOf(companion.id)).toBeNull();
+  });
+
+  const promo = (over: object = {}) => ({
+    code: 'PROMO_FAMILY_2026',
+    referrerRole: 'AFFILIATE',
+    referredRole: 'FAMILY',
+    rewardKind: 'CASH',
+    commissionPercent: 10,
+    commissionMonths: 3,
+    referredDiscountPercent: 10,
+    qualifyRule: 'FIRST_PAYMENT',
+    monthlyCapPerReferrer: 0,
+    ...over,
+  });
+
+  it('applies the promo program to any sponsor without a program of their own', async () => {
+    const prisma = app.get(PrismaService);
+    const mk = await adminAgent(app, ['MARKETING']);
+    const create = (body: object) =>
+      mk.agent.post('/api/v1/admin/referral-programs').send(body);
+    const { body: general } = await create(promo()).expect(201);
+    const { body: families } = await create(
+      promo({ code: 'FAMILY_FAMILY_X', referrerRole: 'FAMILY' }),
+    ).expect(201);
+    const programOf = async (id: string) =>
+      (await prisma.referral.findUniqueOrThrow({ where: { referredId: id } }))
+        .programId;
+    const codeOf = async (role: 'FAMILY' | 'COMPANION') =>
+      (await (await signUp(app, role)).agent.get('/api/v1/referrals/me')).body
+        .code as string;
+
+    const byCompanion = await register(app, await codeOf('COMPANION'));
+    expect(await programOf(byCompanion.id)).toBe(general.id);
+    const byFamily = await register(app, await codeOf('FAMILY'));
+    expect(await programOf(byFamily.id)).toBe(families.id);
+    // No program for seniors: the referral is kept, without terms.
+    const senior = await register(app, await codeOf('FAMILY'), 'SENIOR');
+    expect(await programOf(senior.id)).toBeNull();
+  });
+
+  it('only accepts programs that bring a family or a senior on a paid month', async () => {
+    const mk = await adminAgent(app, ['MARKETING']);
+    const create = (body: object) =>
+      mk.agent.post('/api/v1/admin/referral-programs').send(body);
+    await create(promo({ referredRole: 'COMPANION' })).expect(400);
+    await create(promo({ referredRole: 'AFFILIATE' })).expect(400);
+    await create(promo({ qualifyRule: 'COMPANION_VISITS' })).expect(400);
+    await create(promo({ qualifyRule: 'FIRST_PAID_VISIT' })).expect(400);
+    await create(promo({ referredDiscountPercent: 101 })).expect(400);
+    await create(promo({ referredRole: 'SENIOR' })).expect(201);
+  });
+
+  it('tells anyone whether a promo code is valid and what it gives', async () => {
+    const mk = await adminAgent(app, ['MARKETING']);
+    const a = await signUp(app, 'FAMILY');
+    const code = (await a.agent.get('/api/v1/referrals/me')).body.code;
+    const check = async (c: string) =>
+      (
+        await request(app.getHttpServer())
+          .get(`/api/v1/referral-codes/${encodeURIComponent(c)}`)
+          .expect(200)
+      ).body;
+    // A valid code without any program gives nothing, but is still valid.
+    expect(await check(code)).toEqual({
+      valid: true,
+      discountPercent: 0,
+      discountXof: 0,
+    });
+    await mk.agent
+      .post('/api/v1/admin/referral-programs')
+      .send(promo({ referredDiscountXof: 500 }))
+      .expect(201);
+    expect(await check(` ${code.toLowerCase()} `)).toEqual({
+      valid: true,
+      discountPercent: 10,
+      discountXof: 500,
+    });
+    expect(await check('NOPE-1234')).toEqual({
+      valid: false,
+      discountPercent: 0,
+      discountXof: 0,
+    });
   });
 });

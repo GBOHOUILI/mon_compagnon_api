@@ -1,3 +1,4 @@
+import { PrismaService } from '../src/core/prisma/prisma.service.js';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { LedgerService } from '../src/modules/ledger/ledger.service.js';
@@ -11,7 +12,17 @@ describe('extra visits and late fees (e2e)', () => {
     app = await createTestApp();
     ledger = app.get(LedgerService);
   });
-  beforeEach(() => resetDatabase(app));
+  // These scenarios are written for a 2 500 platform fee (5 000 a visit).
+  beforeEach(async () => {
+    await resetDatabase(app);
+    await app.get(PrismaService).platformSetting.create({
+      data: {
+        key: 'extraVisitPlatformFeeXof',
+        value: 2500,
+        updatedBy: randomUUID(),
+      },
+    });
+  });
   afterAll(() => app.close());
 
   /** Standard plan with its 4 visits booked, and `potXof` in the pot. */

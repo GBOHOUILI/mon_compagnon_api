@@ -31,6 +31,13 @@ const kindFor = (referral: ReferralWithTerms) =>
     ? ('CREDIT' as const)
     : ('CASH' as const);
 
+const welcomeAmount = (
+  program: { referredDiscountXof: number; referredDiscountPercent: number },
+  planPriceXof: number,
+) =>
+  program.referredDiscountXof +
+  Math.floor((planPriceXof * program.referredDiscountPercent) / 100);
+
 type Outcome = 'qualified' | 'Same circle' | 'Monthly cap reached' | null;
 
 /**
@@ -81,15 +88,11 @@ export class RewardsService {
   }
 
   private async ruleMet(referral: ReferralWithTerms): Promise<boolean> {
-    const program = referral.program!;
-    if (program.qualifyRule === 'COMPANION_VISITS')
-      return (
-        (await this.rewards.companionVisits(referral.referredId)) >=
-        program.qualifyCount
-      );
+    // Programs written with a retired rule stay pending.
+    if (referral.program!.qualifyRule !== 'FIRST_PAYMENT') return false;
     const circle = await this.rewards.circleOf(referral.referredId);
     return circle
-      ? this.rewards.paidAndVisited(circle, referral.createdAt)
+      ? this.rewards.firstPaidSince(circle.id, referral.createdAt)
       : false;
   }
 
@@ -247,22 +250,24 @@ export class RewardsService {
   }
 
   /**
-   * Welcome discount of a referred holder, credited to the circle's pot the
-   * first time they choose a plan. Once per referral, without hold.
+   * Welcome discount of a referred client, credited to the circle's pot the
+   * first time a plan is chosen for it. Once per referral, without hold.
    */
-  async grantWelcome(userId: string, circleId: string): Promise<void> {
-    const referral = await this.rewards.welcomeTerms(userId);
+  async grantWelcome(circleId: string, planPriceXof: number): Promise<void> {
+    const referral = await this.rewards.welcomeTerms(circleId);
     if (!referral?.program) return;
-    const amountXof = referral.program.referredDiscountXof;
+    const { program } = referral;
+    const amountXof = welcomeAmount(program, planPriceXof);
+    if (amountXof <= 0) return;
     await this.rewards.transaction(async (tx) => {
       const id = randomUUID();
       const created = await this.rewards.createWelcomeIn(tx, {
         id,
         referralId: referral.id,
-        programId: referral.program!.id,
+        programId: program.id,
         type: 'WELCOME',
         sourceId: referral.id,
-        beneficiaryId: userId,
+        beneficiaryId: referral.referredId,
         kind: 'CREDIT',
         amountXof,
         status: 'PAID',
@@ -275,6 +280,40 @@ export class RewardsService {
         { type: 'CIRCLE_POT', ownerId: circleId },
       );
       await this.rewards.updateIn(tx, id, { ledgerTransactionId });
+    });
+  }
+
+  /**
+   * Another plan chosen before the first month was paid: the discount
+   * follows the plan that will be paid, or picking the dearest plan first
+   * would buy the cheapest one at a bigger discount.
+   */
+  async adjustWelcome(circleId: string, planPriceXof: number): Promise<void> {
+    const referral = await this.rewards.welcomeTerms(circleId);
+    if (!referral?.program) return;
+    const amountXof = welcomeAmount(referral.program, planPriceXof);
+    const granted = await this.rewards.welcomeOf(referral.id);
+    if (!granted || amountXof <= 0) return;
+    const pot: AccountRef = { type: 'CIRCLE_POT', ownerId: circleId };
+    await this.rewards.transaction(async (tx) => {
+      await this.ledger.lockPotIn(tx, circleId);
+      const reward = await this.rewards.lockRewardIn(tx, granted.id);
+      const delta = amountXof - reward.amountXof;
+      // The holder's discount may have gone to another of their circles.
+      if (
+        delta === 0 ||
+        !(await this.ledger.touchedIn(tx, 'REFERRAL_REWARD', reward.id, pot))
+      )
+        return;
+      await this.ledger.postIn(tx, {
+        kind: 'WELCOME_ADJUSTED',
+        referenceId: randomUUID(),
+        entries: [
+          { account: pot, amountXof: delta },
+          { account: { type: 'MARKETING_EXPENSE' }, amountXof: -delta },
+        ],
+      });
+      await this.rewards.updateIn(tx, reward.id, { amountXof });
     });
   }
 
