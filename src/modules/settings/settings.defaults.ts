@@ -10,6 +10,8 @@ export const SETTING_DEFAULTS = {
   billingLeadDays: 10,
   holderGraceDays: 5,
   extraVisitPlatformFeeXof: 2500,
+  payoutMinXof: 0,
+  rewardAutoApproveMaxXof: 0,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
