@@ -104,7 +104,10 @@ export class ReferralsService {
 
   async mine(userId: string, firstName: string) {
     const code = await this.ensureCode(userId, firstName);
-    const rows = await this.referrals.referralsOf(userId);
+    const [rows, commissions] = await Promise.all([
+      this.referrals.referralsOf(userId),
+      this.referrals.commissionTotals(userId),
+    ]);
     return {
       code: code.code,
       link: `${this.config.get('FRONT_ORIGIN', { infer: true })}/?ref=${code.code}`,
@@ -114,7 +117,13 @@ export class ReferralsService {
         role: r.referred.role,
         status: r.status,
         createdAt: r.createdAt,
+        reward: r.rewards[0] ?? null,
       })),
+      commissions: {
+        heldXof: commissions.get('HELD') ?? 0,
+        availableXof: commissions.get('AVAILABLE') ?? 0,
+        paidXof: commissions.get('PAID') ?? 0,
+      },
     };
   }
 

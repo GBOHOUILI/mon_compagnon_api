@@ -66,9 +66,23 @@ export class ReferralsRepository {
       where: { referrerId },
       include: {
         referred: { select: { firstName: true, lastName: true, role: true } },
+        rewards: {
+          where: { type: 'REFERRER' },
+          select: { status: true, amountXof: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /** Commission amounts of a beneficiary, by reward status. */
+  async commissionTotals(beneficiaryId: string) {
+    const rows = await this.prisma.referralReward.groupBy({
+      by: ['status'],
+      where: { beneficiaryId, type: 'COMMISSION' },
+      _sum: { amountXof: true },
+    });
+    return new Map(rows.map((r) => [r.status, r._sum.amountXof ?? 0]));
   }
 
   campaignCodes() {

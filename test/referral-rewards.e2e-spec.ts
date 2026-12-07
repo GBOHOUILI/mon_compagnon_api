@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { FieldCipher } from '../src/core/crypto/field-cipher.js';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
+import { LedgerService } from '../src/modules/ledger/ledger.service.js';
+import { PayoutsService } from '../src/modules/payouts/payouts.service.js';
 import { RewardsService } from '../src/modules/referrals/rewards.service.js';
 import { adminAgent, createTestApp, resetDatabase, smsCode } from './app.js';
 import { localSlot, seedPlans, verifiedCompanion } from './fixtures.js';
@@ -326,5 +329,281 @@ describe('referral rewards (e2e)', () => {
     const referral = await referralOf(referred.id);
     expect(referral.status).toBe('PENDING');
     expect(referral.rewards).toEqual([]);
+  });
+
+  const pot = (circleId: string) => app.get(LedgerService).potBalance(circleId);
+  const in15Days = () => new Date(Date.now() + 15 * DAY);
+  const rewardOf = async (referredId: string) =>
+    (await referralOf(referredId)).rewards[0];
+
+  async function autoApprove(maxXof: number) {
+    const sa = await adminAgent(app, [], 'SUPER_ADMIN');
+    await sa.agent
+      .put('/api/v1/admin/settings')
+      .send({ rewardAutoApproveMaxXof: maxXof })
+      .expect(200);
+  }
+
+  it('releases a credit only once held long enough and approved', async () => {
+    await program();
+    const sponsor = await register();
+    const own = await withSenior(sponsor);
+    const { referred } = await qualifiedFamily(sponsor);
+    const now = new Date();
+    await rewards.tick(now);
+    const later = new Date(now.getTime() + 15 * DAY);
+    await rewards.tick(later);
+    expect((await rewardOf(referred.id)).status).toBe('HELD');
+    expect(await pot(own.circleId)).toBe(0);
+    const { body: me } = await sponsor.agent
+      .get('/api/v1/referrals/me')
+      .expect(200);
+    expect(me.referrals[0].reward).toEqual({ status: 'HELD', amountXof: 2000 });
+
+    const mk = await adminAgent(app, ['MARKETING']);
+    const { body: held } = await mk.agent
+      .get('/api/v1/admin/referral-rewards')
+      .query({ status: 'HELD' })
+      .expect(200);
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({
+      type: 'REFERRER',
+      kind: 'CREDIT',
+      amountXof: 2000,
+      status: 'HELD',
+      approved: false,
+      beneficiary: { lastName: 'Test', role: 'FAMILY' },
+      referred: { lastName: 'Test' },
+    });
+    expect(held[0].program.code).toMatch(/^PROG_/);
+    await mk.agent
+      .post(`/api/v1/admin/referral-rewards/${held[0].id}/approve`)
+      .expect(200);
+    expect(
+      await prisma.auditLog.count({ where: { action: 'reward.approved' } }),
+    ).toBe(1);
+
+    await rewards.tick(new Date(now.getTime() + 13 * DAY));
+    expect((await rewardOf(referred.id)).status).toBe('HELD');
+    expect(await pot(own.circleId)).toBe(0);
+
+    await rewards.tick(later);
+    await rewards.tick(later);
+    const reward = await rewardOf(referred.id);
+    expect(reward.status).toBe('PAID');
+    expect(reward.ledgerTransactionId).toBeTruthy();
+    expect(await pot(own.circleId)).toBe(2000);
+    expect(
+      await app.get(LedgerService).balance({ type: 'MARKETING_EXPENSE' }),
+    ).toBe(-2000);
+    expect((await referralOf(referred.id)).status).toBe('REWARDED');
+  });
+
+  it('releases small rewards without approval under the threshold', async () => {
+    await program();
+    await autoApprove(5000);
+    const sponsor = await register();
+    const own = await withSenior(sponsor);
+    const { referred } = await qualifiedFamily(sponsor);
+    await rewards.tick(new Date());
+    await rewards.tick(in15Days());
+    expect((await rewardOf(referred.id)).status).toBe('PAID');
+    expect(await pot(own.circleId)).toBe(2000);
+  });
+
+  it('adds a companion bonus to the debt and pays it with the payout', async () => {
+    await program({
+      referrerRole: 'COMPANION',
+      referredRole: 'COMPANION',
+      rewardKind: 'CASH',
+      referrerRewardXof: 3000,
+      qualifyRule: 'COMPANION_VISITS',
+    });
+    await autoApprove(5000);
+    const sponsor = await register('COMPANION');
+    const sponsorProfile = await prisma.companionProfile.create({
+      data: {
+        userId: sponsor.id,
+        city: 'Cotonou',
+        languages: ['fr'],
+        momoNumberEnc: app.get(FieldCipher).encrypt('+2290197000001'),
+        momoOperator: 'MTN',
+      },
+    });
+    const referred = await register('COMPANION', await sponsor.code());
+    const profile = await prisma.companionProfile.create({
+      data: {
+        userId: referred.id,
+        city: 'Cotonou',
+        languages: ['fr'],
+        verificationStatus: 'VERIFIED',
+        verifiedAt: new Date(),
+        availability: {
+          create: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
+            weekday,
+            startMin: 7 * 60,
+            endMin: 19 * 60,
+          })),
+        },
+      },
+    });
+    const family = await withSenior(await register());
+    await pay(family);
+    await visitDone(family, { ...referred, companionId: profile.id });
+    await rewards.tick(new Date());
+    await rewards.tick(in15Days());
+    expect((await rewardOf(referred.id)).status).toBe('AVAILABLE');
+    const debt = {
+      type: 'COMPANION_PAYABLE' as const,
+      ownerId: sponsorProfile.id,
+    };
+    expect(await app.get(LedgerService).balance(debt)).toBe(3000);
+
+    await app.get(PayoutsService).generate();
+    const draft = await prisma.payout.findFirstOrThrow({
+      where: { payeeId: sponsor.id },
+    });
+    expect(draft.amountXof).toBe(3000);
+    expect((await rewardOf(referred.id)).payoutId).toBe(draft.id);
+
+    const finance = await adminAgent(app, ['FINANCE']);
+    const { body: list } = await finance.agent
+      .get('/api/v1/admin/payouts')
+      .expect(200);
+    expect(list[0].lines).toEqual([
+      expect.objectContaining({ kind: 'REFERRAL_REWARD', amountXof: 3000 }),
+    ]);
+    await finance.agent
+      .post(`/api/v1/admin/payouts/${draft.id}/approve`)
+      .expect(200);
+    expect((await rewardOf(referred.id)).status).toBe('AVAILABLE');
+    await finance.agent
+      .post(`/api/v1/admin/payouts/${draft.id}/sent`)
+      .send({ operatorRef: 'MTN-77' })
+      .expect(200);
+    expect((await rewardOf(referred.id)).status).toBe('PAID');
+    expect(await app.get(LedgerService).balance(debt)).toBe(0);
+  });
+
+  it('owes a released commission to the affiliate', async () => {
+    await program({
+      referrerRole: 'AFFILIATE',
+      rewardKind: 'CASH',
+      referrerRewardXof: 0,
+      commissionPercent: 10,
+      commissionMonths: 2,
+    });
+    await autoApprove(5000);
+    const affiliate = await register('AFFILIATE');
+    const { referred } = await qualifiedFamily(affiliate);
+    await rewards.tick(new Date());
+    const mine = async () =>
+      (await affiliate.agent.get('/api/v1/referrals/me').expect(200)).body;
+    expect((await mine()).commissions).toEqual({
+      heldXof: 2200,
+      availableXof: 0,
+      paidXof: 0,
+    });
+    await rewards.tick(in15Days());
+    expect((await rewardOf(referred.id)).status).toBe('AVAILABLE');
+    expect(
+      await app
+        .get(LedgerService)
+        .balance({ type: 'AFFILIATE_PAYABLE', ownerId: affiliate.id }),
+    ).toBe(2200);
+    expect((await mine()).commissions).toEqual({
+      heldXof: 0,
+      availableXof: 2200,
+      paidXof: 0,
+    });
+    expect((await referralOf(referred.id)).status).toBe('REWARDED');
+  });
+
+  it('keeps a credit held until its beneficiary has a circle', async () => {
+    await program();
+    await autoApprove(5000);
+    const sponsor = await register();
+    const { referred } = await qualifiedFamily(sponsor);
+    await rewards.tick(new Date());
+    await rewards.tick(in15Days());
+    expect((await rewardOf(referred.id)).status).toBe('HELD');
+    const own = await withSenior(sponsor);
+    await rewards.tick(in15Days());
+    expect((await rewardOf(referred.id)).status).toBe('PAID');
+    expect(await pot(own.circleId)).toBe(2000);
+  });
+
+  it('lets marketing cancel a held reward, never a paid one', async () => {
+    await program();
+    const sponsor = await register();
+    const own = await withSenior(sponsor);
+    const first = await qualifiedFamily(sponsor);
+    const second = await qualifiedFamily(sponsor);
+    await rewards.tick(new Date());
+    const mk = await adminAgent(app, ['MARKETING']);
+    const act = (id: string, action: string, body: object = {}) =>
+      mk.agent
+        .post(`/api/v1/admin/referral-rewards/${id}/${action}`)
+        .send(body);
+    const a = await rewardOf(first.referred.id);
+    const b = await rewardOf(second.referred.id);
+
+    await act(a.id, 'cancel').expect(400);
+    await act(a.id, 'cancel', { reason: 'Même famille' }).expect(200);
+    expect(await rewardOf(first.referred.id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'Même famille',
+    });
+    expect(
+      await prisma.auditLog.count({ where: { action: 'reward.cancelled' } }),
+    ).toBe(1);
+    await act(a.id, 'approve').expect(409);
+
+    await act(b.id, 'approve').expect(200);
+    await rewards.tick(in15Days());
+    expect(await pot(own.circleId)).toBe(2000);
+    const res = await act(b.id, 'cancel', { reason: 'Trop tard' }).expect(409);
+    expect(res.body.message).toBe('Reward can no longer be cancelled');
+
+    const ops = await adminAgent(app, ['OPS', 'FINANCE']);
+    await ops.agent.get('/api/v1/admin/referral-rewards').expect(403);
+    await ops.agent
+      .post(`/api/v1/admin/referral-rewards/${b.id}/approve`)
+      .expect(403);
+    await ops.agent
+      .post(`/api/v1/admin/referral-rewards/${b.id}/cancel`)
+      .send({ reason: 'x' })
+      .expect(403);
+  });
+
+  it('credits the welcome discount when the referred chooses a first plan', async () => {
+    await program({ referredDiscountXof: 3000 });
+    const sponsor = await register();
+    const referred = await register('FAMILY', await sponsor.code());
+    const family = await withSenior(referred);
+    expect(await pot(family.circleId)).toBe(3000);
+    const { body } = await referred.agent
+      .get(`/api/v1/seniors/${family.seniorId}/pot`)
+      .expect(200);
+    expect(body.cycle.missingXof).toBe(19000);
+
+    await referred.agent
+      .put(`/api/v1/seniors/${family.seniorId}/subscription`)
+      .send({ planCode: 'PREMIUM_2026' })
+      .expect(200);
+    expect(await pot(family.circleId)).toBe(3000);
+    const welcome = await prisma.referralReward.findMany({
+      where: { type: 'WELCOME' },
+    });
+    expect(welcome).toHaveLength(1);
+    expect(welcome[0]).toMatchObject({
+      kind: 'CREDIT',
+      status: 'PAID',
+      amountXof: 3000,
+      beneficiaryId: referred.id,
+    });
+
+    const alone = await withSenior(await register());
+    expect(await pot(alone.circleId)).toBe(0);
   });
 });

@@ -1,4 +1,21 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { CLOCK, type Clock } from '../../core/common/clock.js';
+import type {
+  Payout,
+  Prisma,
+  ReferralReward,
+  RewardStatus,
+} from '../../generated/prisma/client.js';
+import { LedgerService } from '../ledger/ledger.service.js';
+import type { AccountRef } from '../ledger/ledger.types.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { beninMonthStart } from '../../core/common/benin-time.js';
 import { AuditService } from '../audit/audit.service.js';
 import {
@@ -21,6 +38,9 @@ export class RewardsService {
   constructor(
     private readonly rewards: RewardsRepository,
     private readonly audit: AuditService,
+    private readonly ledger: LedgerService,
+    private readonly settings: SettingsService,
+    @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
   async tick(now: Date): Promise<void> {
@@ -144,6 +164,177 @@ export class RewardsService {
     }
   }
 
-  // Filled in with the ledger postings (task 5).
-  private async release(_now: Date): Promise<void> {}
+  /**
+   * A held reward whose hold is over becomes money: pot credit for a family,
+   * debt for a companion or an affiliate. Above the auto-approval threshold
+   * it waits for marketing.
+   */
+  private async release(now: Date): Promise<void> {
+    const autoMax = await this.settings.get('rewardAutoApproveMaxXof');
+    for (const due of await this.rewards.due(now)) {
+      if (due.amountXof > autoMax && !due.approvedBy) continue;
+      try {
+        const destination = await this.destination(due);
+        if (!destination) continue;
+        await this.rewards.transaction(async (tx) => {
+          const reward = await this.rewards.lockRewardIn(tx, due.id);
+          if (reward.status !== 'HELD') return;
+          const ledgerTransactionId = await this.postIn(
+            tx,
+            reward,
+            destination,
+          );
+          await this.rewards.updateIn(tx, reward.id, {
+            status: reward.kind === 'CREDIT' ? 'PAID' : 'AVAILABLE',
+            ledgerTransactionId,
+          });
+          await this.rewards.rewardedIn(tx, reward.referralId);
+        });
+      } catch (e) {
+        this.logger.error(
+          `reward ${due.id} not released: ${(e as Error).message}`,
+        );
+      }
+    }
+  }
+
+  /** Null while the beneficiary has nowhere to receive it: the reward waits. */
+  private async destination(
+    reward: ReferralReward,
+  ): Promise<AccountRef | null> {
+    if (reward.kind === 'CREDIT') {
+      const circleId = await this.rewards.creditCircle(reward.beneficiaryId);
+      return circleId ? { type: 'CIRCLE_POT', ownerId: circleId } : null;
+    }
+    const user = await this.rewards.beneficiary(reward.beneficiaryId);
+    if (user?.role === 'AFFILIATE')
+      return { type: 'AFFILIATE_PAYABLE', ownerId: reward.beneficiaryId };
+    return user?.companionProfile
+      ? { type: 'COMPANION_PAYABLE', ownerId: user.companionProfile.id }
+      : null;
+  }
+
+  private postIn(
+    tx: Prisma.TransactionClient,
+    reward: { id: string; amountXof: number },
+    destination: AccountRef,
+  ): Promise<string> {
+    return this.ledger.postIn(tx, {
+      kind: 'REFERRAL_REWARD',
+      referenceId: reward.id,
+      entries: [
+        { account: destination, amountXof: reward.amountXof },
+        {
+          account: { type: 'MARKETING_EXPENSE' },
+          amountXof: -reward.amountXof,
+        },
+      ],
+    });
+  }
+
+  /** Payout hook: released cash rewards are paid by the payee's next payout. */
+  attachToPayoutIn(tx: Prisma.TransactionClient, payout: Payout) {
+    return this.rewards.attachToPayoutIn(tx, payout.payeeId, payout.id);
+  }
+
+  /** Payout hook: the transfer was made, its rewards are paid. */
+  paidWithPayoutIn(tx: Prisma.TransactionClient, payout: Payout) {
+    return this.rewards.paidWithPayoutIn(tx, payout.id);
+  }
+
+  /**
+   * Welcome discount of a referred holder, credited to the circle's pot the
+   * first time they choose a plan. Once per referral, without hold.
+   */
+  async grantWelcome(userId: string, circleId: string): Promise<void> {
+    const referral = await this.rewards.welcomeTerms(userId);
+    if (!referral?.program) return;
+    const amountXof = referral.program.referredDiscountXof;
+    await this.rewards.transaction(async (tx) => {
+      const id = randomUUID();
+      const created = await this.rewards.createWelcomeIn(tx, {
+        id,
+        referralId: referral.id,
+        programId: referral.program!.id,
+        type: 'WELCOME',
+        sourceId: referral.id,
+        beneficiaryId: userId,
+        kind: 'CREDIT',
+        amountXof,
+        status: 'PAID',
+        availableAt: this.now(),
+      });
+      if (!created) return;
+      const ledgerTransactionId = await this.postIn(
+        tx,
+        { id, amountXof },
+        { type: 'CIRCLE_POT', ownerId: circleId },
+      );
+      await this.rewards.updateIn(tx, id, { ledgerTransactionId });
+    });
+  }
+
+  async list(status?: RewardStatus) {
+    const rows = await this.rewards.list(status);
+    const people = new Map(
+      (await this.rewards.people(rows.map((r) => r.beneficiaryId))).map((u) => [
+        u.id,
+        u,
+      ]),
+    );
+    return rows.map((r) => {
+      const who = people.get(r.beneficiaryId);
+      return {
+        id: r.id,
+        type: r.type,
+        kind: r.kind,
+        amountXof: r.amountXof,
+        status: r.status,
+        availableAt: r.availableAt,
+        approved: r.approvedBy !== null,
+        cancelReason: r.cancelReason,
+        createdAt: r.createdAt,
+        beneficiary: {
+          firstName: who?.firstName ?? '',
+          lastName: who?.lastName ?? '',
+          role: who?.role ?? null,
+        },
+        referred: r.referral.referred,
+        program: r.program,
+      };
+    });
+  }
+
+  async approve(id: string, adminId: string): Promise<void> {
+    await this.require(id);
+    if (!(await this.rewards.approveHeld(id, adminId)))
+      throw new ConflictException('Reward is not held');
+    await this.audit.record({
+      actorId: adminId,
+      action: 'reward.approved',
+      entity: 'ReferralReward',
+      entityId: id,
+    });
+    // Approved after its hold: no reason to wait for the next tick.
+    await this.release(this.now());
+  }
+
+  async cancel(id: string, reason: string, adminId: string): Promise<void> {
+    await this.require(id);
+    if (!(await this.rewards.cancelHeld(id, reason)))
+      throw new ConflictException('Reward can no longer be cancelled');
+    await this.audit.record({
+      actorId: adminId,
+      action: 'reward.cancelled',
+      entity: 'ReferralReward',
+      entityId: id,
+      metadata: { reason },
+    });
+  }
+
+  private async require(id: string) {
+    const reward = await this.rewards.find(id);
+    if (!reward) throw new NotFoundException('Reward not found');
+    return reward;
+  }
 }
