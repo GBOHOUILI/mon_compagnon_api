@@ -51,8 +51,8 @@ export class SubscriptionsService {
       throw new ConflictException('Change of plan comes with billing');
     const plan = await this.plans.findActiveByCode(planCode);
     if (!plan) throw new NotFoundException('Plan not found');
-    // First plan ever: a referred holder gets their welcome discount in the pot.
-    if (!current) await this.rewards.grantWelcome(userId, circleId);
+    // First plan ever: a referred client gets their welcome discount in the pot.
+    if (!current) await this.rewards.grantWelcome(circleId, plan.priceXof);
     const sub = await this.subscriptions.upsertPending(
       seniorId,
       circleId,

@@ -28,9 +28,11 @@ export class ReferralsRepository {
 
   /**
    * The first sponsor wins: a second attach for the same person is ignored.
-   * The program active for the pair right now is kept on the referral, so
-   * its terms apply even if marketing switches programs later. A campaign
-   * code has no owner: it counts as an affiliate's.
+   * Only a family or a senior is referred. The program active right now is
+   * kept on the referral, so its terms apply even if marketing switches
+   * programs later: the one for the exact pair of roles, else the affiliate
+   * program, which stands for "anyone". A campaign code has no owner: it
+   * counts as an affiliate's.
    */
   async attach(data: Prisma.ReferralCreateManyInput): Promise<void> {
     const [referrer, referred] = await Promise.all([
@@ -45,19 +47,33 @@ export class ReferralsRepository {
         select: { role: true },
       }),
     ]);
-    const program = referred
-      ? await this.prisma.referralProgram.findFirst({
-          where: {
-            active: true,
-            referrerRole: referrer?.role ?? 'AFFILIATE',
-            referredRole: referred.role,
-          },
-          select: { id: true },
-        })
-      : null;
+    if (referred?.role !== 'FAMILY' && referred?.role !== 'SENIOR') return;
+    const own = referrer?.role ?? 'AFFILIATE';
+    const programs = await this.prisma.referralProgram.findMany({
+      where: {
+        active: true,
+        referrerRole: { in: [own, 'AFFILIATE'] },
+        referredRole: referred.role,
+      },
+      select: { id: true, referrerRole: true },
+    });
+    const program =
+      programs.find((p) => p.referrerRole === own) ?? programs[0] ?? null;
     await this.prisma.referral.createMany({
       data: [{ ...data, programId: program?.id ?? null }],
       skipDuplicates: true,
+    });
+  }
+
+  /** What a code typed at sign-up gives a new family. */
+  promoTerms() {
+    return this.prisma.referralProgram.findFirst({
+      where: {
+        active: true,
+        referrerRole: 'AFFILIATE',
+        referredRole: 'FAMILY',
+      },
+      select: { referredDiscountPercent: true, referredDiscountXof: true },
     });
   }
 

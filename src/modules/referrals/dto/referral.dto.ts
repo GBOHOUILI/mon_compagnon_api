@@ -23,6 +23,9 @@ const upper = Transform(({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toUpperCase() : value,
 );
 const PEOPLE = [Role.FAMILY, Role.SENIOR, Role.COMPANION, Role.AFFILIATE];
+// Only clients are brought by a code, and a paid month is what earns.
+export const REFERABLE: Role[] = [Role.FAMILY, Role.SENIOR];
+const RULES = [QualifyRule.FIRST_PAYMENT];
 
 export class CreateCampaignCodeDto {
   @ApiProperty({ example: 'EGLISE-AKPAKPA' })
@@ -41,7 +44,7 @@ export class CreateProgramDto {
   @Matches(/^[A-Z0-9_]{3,40}$/)
   code: string;
   @ApiProperty({ enum: PEOPLE }) @IsIn(PEOPLE) referrerRole: Role;
-  @ApiProperty({ enum: PEOPLE }) @IsIn(PEOPLE) referredRole: Role;
+  @ApiProperty({ enum: REFERABLE }) @IsIn(REFERABLE) referredRole: Role;
   @ApiProperty({ enum: RewardKind }) @IsEnum(RewardKind) rewardKind: RewardKind;
   @ApiPropertyOptional()
   @IsOptional()
@@ -70,9 +73,7 @@ export class CreateProgramDto {
   @IsInt()
   @Min(1)
   commissionMonths?: number;
-  @ApiProperty({ enum: QualifyRule })
-  @IsEnum(QualifyRule)
-  qualifyRule: QualifyRule;
+  @ApiProperty({ enum: RULES }) @IsIn(RULES) qualifyRule: QualifyRule;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) qualifyCount?: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) holdDays?: number;
   @ApiProperty() @IsInt() @Min(0) monthlyCapPerReferrer: number;

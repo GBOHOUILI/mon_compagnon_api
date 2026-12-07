@@ -73,37 +73,21 @@ export class RewardsRepository {
     });
   }
 
-  /** Only what happened after the referral counts: the sponsor brought it. */
-  async paidAndVisited(circle: { id: string; seniorId: string }, since: Date) {
-    const [paid, visited] = await Promise.all([
+  /**
+   * A month paid after the referral, in a circle that had never paid before:
+   * a family that was already a client was not brought by the sponsor.
+   */
+  async firstPaidSince(circleId: string, since: Date): Promise<boolean> {
+    const paid = { status: 'PAID' as const, subscription: { circleId } };
+    const [before, after] = await Promise.all([
       this.prisma.billingCycle.count({
-        where: {
-          status: 'PAID',
-          settledAt: { gte: since },
-          subscription: { circleId: circle.id },
-        },
+        where: { ...paid, settledAt: { lt: since } },
       }),
-      this.prisma.visit.count({
-        where: {
-          status: 'DONE',
-          checkOutAt: { gte: since },
-          seniorId: circle.seniorId,
-        },
+      this.prisma.billingCycle.count({
+        where: { ...paid, settledAt: { gte: since } },
       }),
     ]);
-    return paid > 0 && visited > 0;
-  }
-
-  /** Finished visits of a verified companion; 0 for anyone else. */
-  async companionVisits(userId: string): Promise<number> {
-    const profile = await this.prisma.companionProfile.findUnique({
-      where: { userId },
-      select: { id: true, verificationStatus: true },
-    });
-    if (profile?.verificationStatus !== 'VERIFIED') return 0;
-    return this.prisma.visit.count({
-      where: { status: 'DONE', companionId: profile.id },
-    });
+    return before === 0 && after > 0;
   }
 
   async shareCircle(a: string, b: string): Promise<boolean> {
@@ -241,16 +225,36 @@ export class RewardsRepository {
     });
   }
 
-  /** The referral that brought this person, when its program has a welcome discount. */
-  welcomeTerms(referredId: string) {
-    return this.prisma.referral.findFirst({
+  /**
+   * The referral whose welcome discount goes to this circle: the holder's,
+   * else the senior's. Null when neither was brought with a discount.
+   */
+  async welcomeTerms(circleId: string) {
+    const circle = await this.prisma.careCircle.findUnique({
+      where: { id: circleId },
+      select: { holderId: true, senior: { select: { userId: true } } },
+    });
+    const people = [circle?.holderId, circle?.senior.userId].filter(
+      (id): id is string => !!id,
+    );
+    const referrals = await this.prisma.referral.findMany({
       where: {
-        referredId,
+        referredId: { in: people },
         status: { not: 'REJECTED' },
-        program: { referredDiscountXof: { gt: 0 } },
+        program: {
+          OR: [
+            { referredDiscountXof: { gt: 0 } },
+            { referredDiscountPercent: { gt: 0 } },
+          ],
+        },
       },
       include: { program: true },
     });
+    return (
+      people
+        .map((id) => referrals.find((r) => r.referredId === id))
+        .find((r) => r !== undefined) ?? null
+    );
   }
 
   /** False when the welcome reward already existed. */

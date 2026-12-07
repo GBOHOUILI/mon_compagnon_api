@@ -81,15 +81,11 @@ export class RewardsService {
   }
 
   private async ruleMet(referral: ReferralWithTerms): Promise<boolean> {
-    const program = referral.program!;
-    if (program.qualifyRule === 'COMPANION_VISITS')
-      return (
-        (await this.rewards.companionVisits(referral.referredId)) >=
-        program.qualifyCount
-      );
+    // Programs written with a retired rule stay pending.
+    if (referral.program!.qualifyRule !== 'FIRST_PAYMENT') return false;
     const circle = await this.rewards.circleOf(referral.referredId);
     return circle
-      ? this.rewards.paidAndVisited(circle, referral.createdAt)
+      ? this.rewards.firstPaidSince(circle.id, referral.createdAt)
       : false;
   }
 
@@ -247,22 +243,26 @@ export class RewardsService {
   }
 
   /**
-   * Welcome discount of a referred holder, credited to the circle's pot the
-   * first time they choose a plan. Once per referral, without hold.
+   * Welcome discount of a referred client, credited to the circle's pot the
+   * first time a plan is chosen for it. Once per referral, without hold.
    */
-  async grantWelcome(userId: string, circleId: string): Promise<void> {
-    const referral = await this.rewards.welcomeTerms(userId);
+  async grantWelcome(circleId: string, planPriceXof: number): Promise<void> {
+    const referral = await this.rewards.welcomeTerms(circleId);
     if (!referral?.program) return;
-    const amountXof = referral.program.referredDiscountXof;
+    const { program } = referral;
+    const amountXof =
+      program.referredDiscountXof +
+      Math.floor((planPriceXof * program.referredDiscountPercent) / 100);
+    if (amountXof <= 0) return;
     await this.rewards.transaction(async (tx) => {
       const id = randomUUID();
       const created = await this.rewards.createWelcomeIn(tx, {
         id,
         referralId: referral.id,
-        programId: referral.program!.id,
+        programId: program.id,
         type: 'WELCOME',
         sourceId: referral.id,
-        beneficiaryId: userId,
+        beneficiaryId: referral.referredId,
         kind: 'CREDIT',
         amountXof,
         status: 'PAID',
