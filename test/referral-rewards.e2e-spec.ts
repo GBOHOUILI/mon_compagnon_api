@@ -322,6 +322,81 @@ describe('referral rewards (e2e)', () => {
     expect(referral.rewards.map((r) => r.amountXof)).toEqual([2200, 2200]);
   });
 
+  it('ignores payments and visits made before the referral', async () => {
+    await program({ referredRole: 'SENIOR' });
+    const sponsor = await register();
+    // A circle that paid and was visited before its senior ever signed up.
+    const family = await withSenior(await register());
+    await pay(family);
+    await visitDone(family, await verifiedCompanion(app));
+    const senior = await register('SENIOR', await sponsor.code());
+    await prisma.seniorProfile.update({
+      where: { id: family.seniorId },
+      data: { userId: senior.id },
+    });
+    await rewards.tick(new Date());
+    expect((await referralOf(senior.id)).status).toBe('PENDING');
+  });
+
+  it('pays no commission on months paid before the referral', async () => {
+    await program({
+      referrerRole: 'AFFILIATE',
+      referredRole: 'SENIOR',
+      rewardKind: 'CASH',
+      referrerRewardXof: 0,
+      commissionPercent: 10,
+      commissionMonths: 2,
+    });
+    const affiliate = await register('AFFILIATE');
+    const family = await withSenior(await register());
+    await pay(family);
+    const companion = await verifiedCompanion(app);
+    await visitDone(family, companion);
+    const senior = await register('SENIOR', await affiliate.code());
+    await prisma.seniorProfile.update({
+      where: { id: family.seniorId },
+      data: { userId: senior.id },
+    });
+    const sub = await prisma.subscription.findUniqueOrThrow({
+      where: { seniorId: family.seniorId },
+    });
+    const settledAt = new Date();
+    await prisma.billingCycle.create({
+      data: {
+        subscriptionId: sub.id,
+        amountDueXof: 22000,
+        dueAt: settledAt,
+        status: 'PAID',
+        settledAt,
+      },
+    });
+    await visitDone(family, companion);
+    await rewards.tick(new Date());
+    const referral = await referralOf(senior.id);
+    expect(referral.status).toBe('QUALIFIED');
+    expect(referral.rewards).toHaveLength(1);
+    expect(referral.rewards[0].availableAt).toEqual(
+      new Date(settledAt.getTime() + 14 * DAY),
+    );
+  });
+
+  it('pays a family commission as pot credit', async () => {
+    await program({ commissionPercent: 10, commissionMonths: 1 });
+    await autoApprove(5000);
+    const sponsor = await register();
+    const own = await withSenior(sponsor);
+    const { referred } = await qualifiedFamily(sponsor);
+    await rewards.tick(new Date());
+    expect(await rewardOf(referred.id)).toMatchObject({
+      type: 'COMMISSION',
+      kind: 'CREDIT',
+      amountXof: 2200,
+    });
+    await rewards.tick(in15Days());
+    expect((await rewardOf(referred.id)).status).toBe('PAID');
+    expect(await pot(own.circleId)).toBe(2200);
+  });
+
   it('leaves a referral without program alone', async () => {
     const sponsor = await register();
     const { referred } = await qualifiedFamily(sponsor);

@@ -25,6 +25,12 @@ import {
 
 const DAY_MS = 86_400_000;
 
+/** Families and seniors can only be paid in pot credit (no e-money). */
+const kindFor = (referral: ReferralWithTerms) =>
+  referral.referrer?.role === 'FAMILY' || referral.referrer?.role === 'SENIOR'
+    ? ('CREDIT' as const)
+    : ('CASH' as const);
+
 type Outcome = 'qualified' | 'Same circle' | 'Monthly cap reached' | null;
 
 /**
@@ -82,7 +88,9 @@ export class RewardsService {
         program.qualifyCount
       );
     const circle = await this.rewards.circleOf(referral.referredId);
-    return circle ? this.rewards.paidAndVisited(circle) : false;
+    return circle
+      ? this.rewards.paidAndVisited(circle, referral.createdAt)
+      : false;
   }
 
   /** Null when another run already settled this referral. */
@@ -120,12 +128,7 @@ export class RewardsService {
           type: 'REFERRER',
           sourceId: referral.id,
           beneficiaryId: referrerId,
-          // Families and seniors can only be paid in pot credit (no e-money).
-          kind:
-            referral.referrer?.role === 'FAMILY' ||
-            referral.referrer?.role === 'SENIOR'
-              ? 'CREDIT'
-              : 'CASH',
+          kind: kindFor(referral),
           amountXof: program.referrerRewardXof,
           availableAt: new Date(now.getTime() + program.holdDays * DAY_MS),
         });
@@ -141,6 +144,7 @@ export class RewardsService {
       const cycles = await this.rewards.firstCycles(
         circle.id,
         program.commissionMonths ?? 1,
+        referral.createdAt,
       );
       await this.rewards.createMissing(
         cycles
@@ -151,7 +155,7 @@ export class RewardsService {
             type: 'COMMISSION' as const,
             sourceId: c.id,
             beneficiaryId: referral.referrerId!,
-            kind: 'CASH' as const,
+            kind: kindFor(referral),
             amountXof: Math.floor(
               (c.amountDueXof * (program.commissionPercent ?? 0)) / 100,
             ),

@@ -127,7 +127,7 @@ export class PayoutsService {
 
   async missingNumbers() {
     return (await this.debts())
-      .filter((d) => !d.momoNumberEnc)
+      .filter((d) => !d.momoNumberEnc || !d.momoOperator)
       .map((d) => ({
         firstName: d.firstName,
         lastName: d.lastName,
@@ -147,7 +147,16 @@ export class PayoutsService {
       // shown with a payout are exactly what it pays.
       if ((await this.balanceIn(tx, locked)) !== locked.amountXof)
         throw new ConflictException('Debt changed since the draft');
+      // The number frozen here is the payee's number now, not the one the
+      // draft was written with: it may have changed since Monday.
+      const [payee] = await this.payees(locked.accountType as DebtType, [
+        locked.accountOwnerId,
+      ]);
+      if (!payee?.momoNumberEnc || !payee.momoOperator)
+        throw new ConflictException('Payee has no Mobile Money number');
       await this.payouts.updateIn(tx, id, {
+        momoNumberEnc: new Uint8Array(payee.momoNumberEnc),
+        momoOperator: payee.momoOperator,
         status: 'APPROVED',
         approvedBy: adminId,
         approvedAt: this.now(),
@@ -321,10 +330,7 @@ export class PayoutsService {
     for (const type of DEBT_TYPES) {
       const balances = await this.ledger.positiveBalances(type);
       const ids = balances.map((b) => b.ownerId);
-      const payees =
-        type === 'COMPANION_PAYABLE'
-          ? await this.payouts.companionPayees(ids)
-          : await this.payouts.affiliatePayees(ids);
+      const payees = await this.payees(type, ids);
       const byOwner = new Map(payees.map((p) => [p.ownerId, p]));
       for (const b of balances) {
         const payee = byOwner.get(b.ownerId);
@@ -332,6 +338,12 @@ export class PayoutsService {
       }
     }
     return debts;
+  }
+
+  private payees(type: DebtType, ownerIds: string[]): Promise<Payee[]> {
+    return type === 'COMPANION_PAYABLE'
+      ? this.payouts.companionPayees(ownerIds)
+      : this.payouts.affiliatePayees(ownerIds);
   }
 
   /** What a payout pays: the account's movements since the previous transfer. */

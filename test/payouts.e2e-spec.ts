@@ -244,6 +244,42 @@ describe('payouts (e2e)', () => {
     ]);
   });
 
+  it('approves with the number the payee has now, or not at all', async () => {
+    const s = await setup();
+    await s.generate();
+    const [draft] = await s.list();
+    await setNumber(s, '+2290197000099');
+    await s.act(draft.id, 'approve').expect(200);
+    expect((await s.list())[0]).toMatchObject({
+      status: 'APPROVED',
+      momoNumber: '+2290197000099',
+    });
+  });
+
+  it('refuses to approve when the payee no longer has a number', async () => {
+    const s = await setup();
+    await s.generate();
+    const [draft] = await s.list();
+    await setNumber(s, null);
+    const res = await s.act(draft.id, 'approve').expect(409);
+    expect(res.body.message).toBe('Payee has no Mobile Money number');
+    expect((await s.list())[0].status).toBe('DRAFT');
+  });
+
+  it('lists a number without operator as missing', async () => {
+    const s = await setup();
+    await s.prisma.companionProfile.update({
+      where: { id: s.companion.companionId },
+      data: { momoOperator: null },
+    });
+    expect((await s.generate()).body).toEqual({ drafts: 0 });
+    const { body } = await s.finance.agent
+      .get('/api/v1/admin/payouts/missing-numbers')
+      .expect(200);
+    expect(body).toHaveLength(1);
+    expect(body[0].balanceXof).toBe(5000);
+  });
+
   it('waits for the minimum payout amount', async () => {
     const s = await setup();
     const sa = await adminAgent(app, [], 'SUPER_ADMIN');

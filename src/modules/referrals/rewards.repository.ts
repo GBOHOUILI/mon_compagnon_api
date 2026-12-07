@@ -73,13 +73,22 @@ export class RewardsRepository {
     });
   }
 
-  async paidAndVisited(circle: { id: string; seniorId: string }) {
+  /** Only what happened after the referral counts: the sponsor brought it. */
+  async paidAndVisited(circle: { id: string; seniorId: string }, since: Date) {
     const [paid, visited] = await Promise.all([
       this.prisma.billingCycle.count({
-        where: { status: 'PAID', subscription: { circleId: circle.id } },
+        where: {
+          status: 'PAID',
+          settledAt: { gte: since },
+          subscription: { circleId: circle.id },
+        },
       }),
       this.prisma.visit.count({
-        where: { status: 'DONE', seniorId: circle.seniorId },
+        where: {
+          status: 'DONE',
+          checkOutAt: { gte: since },
+          seniorId: circle.seniorId,
+        },
       }),
     ]);
     return paid > 0 && visited > 0;
@@ -139,10 +148,10 @@ export class RewardsRepository {
     return tx.referralReward.create({ data });
   }
 
-  /** The first `count` cycles of a circle, in the order they were billed. */
-  firstCycles(circleId: string, count: number) {
+  /** The first `count` cycles of a circle billed after `since`, in order. */
+  firstCycles(circleId: string, count: number, since: Date) {
     return this.prisma.billingCycle.findMany({
-      where: { subscription: { circleId } },
+      where: { subscription: { circleId }, createdAt: { gte: since } },
       orderBy: { createdAt: 'asc' },
       take: count,
     });
