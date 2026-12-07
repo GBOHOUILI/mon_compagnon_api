@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CLOCK, type Clock } from '../../core/common/clock.js';
+import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type {
   Payout,
   Prisma,
@@ -38,7 +39,12 @@ const welcomeAmount = (
   program.referredDiscountXof +
   Math.floor((planPriceXof * program.referredDiscountPercent) / 100);
 
-type Outcome = 'qualified' | 'Same circle' | 'Monthly cap reached' | null;
+type Outcome =
+  | 'qualified'
+  | 'Same circle'
+  | 'Same payout number'
+  | 'Monthly cap reached'
+  | null;
 
 /**
  * Turns referrals into rewards. Everything runs from a scheduled tick, never
@@ -53,6 +59,7 @@ export class RewardsService {
     private readonly audit: AuditService,
     private readonly ledger: LedgerService,
     private readonly settings: SettingsService,
+    private readonly cipher: FieldCipher,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -110,6 +117,11 @@ export class RewardsService {
         if (await this.rewards.shareCircle(referrerId, referral.referredId)) {
           await this.rewards.rejectIn(tx, referral.id, 'Same circle');
           return 'Same circle';
+        }
+        // Paid on the phone of the family they "brought": the same person.
+        if (await this.paidOn(referrerId, referral.referred.phone)) {
+          await this.rewards.rejectIn(tx, referral.id, 'Same payout number');
+          return 'Same payout number';
         }
         // A cap of 0 means no cap.
         const cap = program.monthlyCapPerReferrer;
@@ -203,6 +215,11 @@ export class RewardsService {
         );
       }
     }
+  }
+
+  private async paidOn(userId: string, phone: string): Promise<boolean> {
+    const numbers = (await this.rewards.payoutNumbers([userId])).get(userId);
+    return (numbers ?? []).some((n) => this.cipher.decrypt(n) === phone);
   }
 
   /** Null while the beneficiary has nowhere to receive it: the reward waits. */
@@ -325,8 +342,22 @@ export class RewardsService {
         u,
       ]),
     );
+    const numbers = await this.rewards.payoutNumbers(
+      rows.map((r) => r.beneficiaryId),
+    );
     return rows.map((r) => {
       const who = people.get(r.beneficiaryId);
+      const { referred, referrer, createdAt: referredAt } = r.referral;
+      // Hints for whoever approves: neither proves a self-referral.
+      const signals = [
+        (numbers.get(r.beneficiaryId) ?? []).some(
+          (n) => this.cipher.decrypt(n) === referred.phone,
+        ) && 'SAME_PAYOUT_NUMBER',
+        r.type !== 'WELCOME' &&
+          referrer &&
+          referredAt.getTime() - referrer.createdAt.getTime() < DAY_MS &&
+          'NEW_SPONSOR',
+      ].filter((s) => typeof s === 'string');
       return {
         id: r.id,
         type: r.type,
@@ -342,7 +373,12 @@ export class RewardsService {
           lastName: who?.lastName ?? '',
           role: who?.role ?? null,
         },
-        referred: r.referral.referred,
+        referred: {
+          id: referred.id,
+          firstName: referred.firstName,
+          lastName: referred.lastName,
+        },
+        signals,
         program: r.program,
       };
     });

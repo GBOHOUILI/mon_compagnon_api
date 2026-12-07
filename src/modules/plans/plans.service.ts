@@ -15,7 +15,7 @@ export class PlansService {
     private readonly audit: AuditService,
   ) {}
 
-  list(): Promise<Plan[]> {
+  list() {
     return this.plans.listActive();
   }
 

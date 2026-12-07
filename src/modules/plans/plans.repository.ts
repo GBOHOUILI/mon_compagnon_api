@@ -6,10 +6,20 @@ import type { Plan, Prisma } from '../../generated/prisma/client.js';
 export class PlansRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listActive(): Promise<Plan[]> {
+  /** Plans on sale, without what the companion earns: that is the margin. */
+  listActive() {
     return this.prisma.plan.findMany({
       where: { active: true },
       orderBy: { priceXof: 'asc' },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        priceXof: true,
+        visitsIncluded: true,
+        visitMinutes: true,
+        wellbeingHistory: true,
+      },
     });
   }
 

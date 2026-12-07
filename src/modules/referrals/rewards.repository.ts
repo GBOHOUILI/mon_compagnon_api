@@ -9,6 +9,7 @@ import type {
 const withTerms = {
   program: true,
   referrer: { select: { role: true } },
+  referred: { select: { phone: true } },
 } satisfies Prisma.ReferralInclude;
 
 export type ReferralWithTerms = Prisma.ReferralGetPayload<{
@@ -18,7 +19,14 @@ export type ReferralWithTerms = Prisma.ReferralGetPayload<{
 const forAdmin = {
   program: { select: { code: true } },
   referral: {
-    select: { referred: { select: { firstName: true, lastName: true } } },
+    select: {
+      createdAt: true,
+      referrerId: true,
+      referrer: { select: { createdAt: true } },
+      referred: {
+        select: { id: true, firstName: true, lastName: true, phone: true },
+      },
+    },
   },
 } satisfies Prisma.ReferralRewardInclude;
 
@@ -287,6 +295,28 @@ export class RewardsRepository {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
+  }
+
+  /** Every number a person can be paid on, still encrypted. */
+  async payoutNumbers(userIds: string[]): Promise<Map<string, Uint8Array[]>> {
+    const [accounts, profiles] = await Promise.all([
+      this.prisma.payoutAccount.findMany({
+        where: { userId: { in: userIds } },
+        select: { userId: true, momoNumberEnc: true },
+      }),
+      this.prisma.companionProfile.findMany({
+        where: { userId: { in: userIds }, momoNumberEnc: { not: null } },
+        select: { userId: true, momoNumberEnc: true },
+      }),
+    ]);
+    const numbers = new Map<string, Uint8Array[]>();
+    for (const row of [...accounts, ...profiles])
+      if (row.momoNumberEnc)
+        numbers.set(row.userId, [
+          ...(numbers.get(row.userId) ?? []),
+          row.momoNumberEnc,
+        ]);
+    return numbers;
   }
 
   people(ids: string[]) {
