@@ -31,7 +31,8 @@ describe('platform settings (e2e)', () => {
   it('exposes the payout and reward settings, off by default', async () => {
     const sa = await adminAgent(app, [], 'SUPER_ADMIN');
     const before = await sa.agent.get('/api/v1/admin/settings').expect(200);
-    expect(before.body.payoutMinXof).toBe(0);
+    expect(before.body.payoutMinXof).toBe(2000);
+    expect(before.body.extraVisitPlatformFeeXof).toBe(5000);
     expect(before.body.rewardAutoApproveMaxXof).toBe(0);
     await sa.agent
       .put('/api/v1/admin/settings')

@@ -58,6 +58,12 @@ export class CreateProgramDto {
   @IsInt()
   @Min(0)
   @Max(100)
+  referredDiscountPercent?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
   commissionPercent?: number;
   @ApiPropertyOptional()
   @IsOptional()

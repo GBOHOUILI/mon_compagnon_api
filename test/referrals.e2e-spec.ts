@@ -194,6 +194,24 @@ describe('referrals (e2e)', () => {
       })
       .expect(201);
     expect(prog).toMatchObject({ holdDays: 14, qualifyCount: 1, active: true });
+    const { body: promo } = await mk.agent
+      .post('/api/v1/admin/referral-programs')
+      .send({
+        code: 'PROMO_FAMILY_TEST',
+        referrerRole: 'AFFILIATE',
+        referredRole: 'FAMILY',
+        rewardKind: 'CASH',
+        commissionPercent: 10,
+        commissionMonths: 3,
+        referredDiscountPercent: 10,
+        qualifyRule: 'FIRST_PAYMENT',
+        monthlyCapPerReferrer: 0,
+      })
+      .expect(201);
+    expect(promo).toMatchObject({
+      referredDiscountPercent: 10,
+      qualifyRule: 'FIRST_PAYMENT',
+    });
     await mk.agent
       .patch(`/api/v1/admin/referral-programs/${prog.id}`)
       .send({ referrerRewardXof: 1 })
@@ -205,7 +223,9 @@ describe('referrals (e2e)', () => {
     const { body } = await mk.agent
       .get('/api/v1/admin/referral-programs')
       .expect(200);
-    expect(body[0].active).toBe(false);
+    expect(body.find((p: { id: string }) => p.id === prog.id).active).toBe(
+      false,
+    );
   });
 
   it('keeps on each referral the program active at sign-up', async () => {
