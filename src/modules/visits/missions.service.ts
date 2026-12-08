@@ -16,6 +16,7 @@ import { WellbeingRepository } from '../wellbeing/wellbeing.repository.js';
 import type { CompleteVisitDto } from './dto/complete-visit.dto.js';
 import type { ListVisitsQuery } from './dto/book-visit.dto.js';
 import { type Mission, MissionsRepository } from './missions.repository.js';
+import { PhotosRepository } from './photos.repository.js';
 
 // The companion needs the address only for a visit they are going to.
 const ADDRESS_VISIBLE: VisitStatus[] = ['CONFIRMED', 'IN_PROGRESS'];
@@ -29,6 +30,7 @@ export class MissionsService {
     private readonly cipher: FieldCipher,
     private readonly consents: ConsentsService,
     private readonly wellbeing: WellbeingRepository,
+    private readonly photos: PhotosRepository,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -36,13 +38,22 @@ export class MissionsService {
     const { id } = await this.companions.require(userId);
     const rows = await this.missions.list(id, query);
     const seniors = [...new Set(rows.map((m) => m.seniorId))];
-    const consented = new Set<string>();
-    for (const s of seniors)
-      if (await this.consents.isActive(s, 'WELLBEING')) consented.add(s);
+    const wellbeing = new Set<string>();
+    const photoConsent = new Set<string>();
+    for (const s of seniors) {
+      if (await this.consents.isActive(s, 'WELLBEING')) wellbeing.add(s);
+      if (await this.consents.isActive(s, 'PHOTOS')) photoConsent.add(s);
+    }
+    // Only a visit in progress can still gain or lose a photo.
+    const sent = await this.photos.list(
+      rows.filter((m) => m.status === 'IN_PROGRESS').map((m) => m.id),
+    );
     const early = (await this.settings.get('checkInEarlyMinutes')) * 60_000;
     return rows.map((m) => ({
       ...this.view(m),
-      wellbeingCheck: consented.has(m.seniorId),
+      wellbeingCheck: wellbeing.has(m.seniorId),
+      photoConsent: photoConsent.has(m.seniorId),
+      photos: sent.filter((p) => p.visitId === m.id).map(({ id }) => ({ id })),
       checkInFrom: new Date(m.scheduledStart.getTime() - early),
     }));
   }

@@ -21,6 +21,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { fitsAvailability } from './booking.rules.js';
 import { MissionsRepository } from './missions.repository.js';
 import { MissionsService } from './missions.service.js';
+import { PhotosService } from './photos.service.js';
 import type { BookVisitDto, ListVisitsQuery } from './dto/book-visit.dto.js';
 import {
   type VisitWithCompanion,
@@ -64,6 +65,7 @@ export class VisitsService {
     private readonly missionsRepo: MissionsRepository,
     private readonly audit: AuditService,
     private readonly cipher: FieldCipher,
+    private readonly photos: PhotosService,
     @Inject(CLOCK) private readonly now: Clock,
     scheduler: BillingScheduler,
   ) {
@@ -211,6 +213,7 @@ export class VisitsService {
       checkInAt: visit.checkInAt,
       checkOutAt: visit.checkOutAt,
       createdAt: report.createdAt,
+      photos: await this.photos.listFor(visitId),
     };
   }
 

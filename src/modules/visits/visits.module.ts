@@ -10,6 +10,9 @@ import { SeniorsModule } from '../seniors/seniors.module.js';
 import { MissionsController } from './missions.controller.js';
 import { MissionsRepository } from './missions.repository.js';
 import { MissionsService } from './missions.service.js';
+import { PhotosController } from './photos.controller.js';
+import { PhotosRepository } from './photos.repository.js';
+import { PhotosService } from './photos.service.js';
 import { VisitActionsController } from './visit-actions.controller.js';
 import { VisitsController } from './visits.controller.js';
 import { VisitsRepository } from './visits.repository.js';
@@ -25,12 +28,19 @@ import { VisitsService } from './visits.service.js';
     LedgerModule,
     BillingModule,
   ],
-  controllers: [VisitsController, MissionsController, VisitActionsController],
+  controllers: [
+    VisitsController,
+    MissionsController,
+    VisitActionsController,
+    PhotosController,
+  ],
   providers: [
     VisitsService,
     VisitsRepository,
     MissionsService,
     MissionsRepository,
+    PhotosService,
+    PhotosRepository,
     { provide: CLOCK, useValue: () => new Date() },
   ],
 })

@@ -469,6 +469,7 @@ model Visit {
   createdAt                   DateTime         @default(now()) @map("created_at")
   updatedAt                   DateTime         @updatedAt @map("updated_at")
   report                      VisitReport?
+  photos                      VisitPhoto[]
   wellbeingCheck              WellbeingCheck?
   creditSource                VisitCredit?     @relation("creditSource")
   creditUsed                  VisitCredit?     @relation("creditUsed")
@@ -502,6 +503,20 @@ model VisitReport {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("visit_reports")
+  @@schema("visits")
+}
+
+model VisitPhoto {
+  id          String   @id @default(uuid()) @db.Uuid
+  visitId     String   @map("visit_id") @db.Uuid
+  visit       Visit    @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  storageKey  String   @map("storage_key")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([visitId])
+  @@map("visit_photos")
   @@schema("visits")
 }
 
