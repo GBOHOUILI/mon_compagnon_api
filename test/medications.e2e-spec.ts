@@ -151,4 +151,92 @@ describe('medications (e2e)', () => {
     await member.agent.post(base).send(amlodipine).expect(201);
     expect((await member.agent.get(base).expect(200)).body).toHaveLength(1);
   });
+
+  describe('intakes', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const dayFrom = (n: number) =>
+      new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+    async function withMed() {
+      const c = await circle();
+      const own = await c.add('SENIOR', 'SENIOR');
+      const { body: med } = await c.holder.agent
+        .post(c.base)
+        .send(amlodipine)
+        .expect(201);
+      const intake = (day = today, time = '08:00') =>
+        `${c.base}/${med.id}/intakes/${day}/${time}`;
+      return { ...c, own, med, intake };
+    }
+
+    it('the senior ticks an intake once, the circle reads it', async () => {
+      const { own, holder, base, med, intake, prisma } = await withMed();
+      const first = await own.agent.put(intake()).expect(200);
+      expect(first.body).toEqual({
+        medicationId: med.id,
+        day: today,
+        time: '08:00',
+        takenAt: expect.any(String),
+      });
+      const again = await own.agent.put(intake()).expect(200);
+      expect(again.body.takenAt).toBe(first.body.takenAt);
+      expect(await prisma.medicationIntake.count()).toBe(1);
+
+      const { body } = await holder.agent
+        .get(`${base}/intakes?date=${today}`)
+        .expect(200);
+      expect(body).toEqual([first.body]);
+      expect(
+        (await holder.agent.get(`${base}/intakes?date=${dayFrom(-1)}`)).body,
+      ).toEqual([]);
+      expect(
+        await prisma.auditLog.count({
+          where: { action: 'health.intakes.read' },
+        }),
+      ).toBe(2);
+    });
+
+    it('the senior takes a tick back', async () => {
+      const { own, base, intake } = await withMed();
+      await own.agent.put(intake()).expect(200);
+      await own.agent.delete(intake()).expect(204);
+      await own.agent.delete(intake()).expect(204);
+      expect(
+        (await own.agent.get(`${base}/intakes?date=${today}`).expect(200)).body,
+      ).toEqual([]);
+    });
+
+    it('only the senior ticks', async () => {
+      const { holder, add, intake } = await withMed();
+      const member = await add('MEMBER', 'FAMILY');
+      await holder.agent.put(intake()).expect(403);
+      await member.agent.delete(intake()).expect(403);
+      const outsider = await signUp(app, 'FAMILY');
+      await outsider.agent.put(intake()).expect(404);
+    });
+
+    it('refuses a time, a day or a medication that does not fit', async () => {
+      const { own, holder, base, med, intake, prisma } = await withMed();
+      await own.agent.put(intake(today, '09:00')).expect(400);
+      await own.agent.put(intake(dayFrom(3))).expect(400);
+      await own.agent.put(intake(dayFrom(-3))).expect(400);
+      await own.agent.put(intake('2026-13-40')).expect(400);
+      await own.agent.put(intake(today, '8h')).expect(400);
+      await own.agent.get(`${base}/intakes`).expect(400);
+      await own.agent.get(`${base}/intakes?date=hier`).expect(400);
+
+      const other = await circle();
+      const { body: foreign } = await other.holder.agent
+        .post(other.base)
+        .send(amlodipine)
+        .expect(201);
+      await own.agent
+        .put(`${base}/${foreign.id}/intakes/${today}/08:00`)
+        .expect(404);
+
+      await holder.agent.delete(`${base}/${med.id}`).expect(204);
+      await own.agent.put(intake()).expect(409);
+      expect(await prisma.medicationIntake.count()).toBe(0);
+    });
+  });
 });

@@ -337,9 +337,25 @@ model Medication {
   active          Boolean       @default(true)
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
+  intakes         MedicationIntake[]
 
   @@index([seniorId])
   @@map("medications")
+  @@schema("care")
+}
+
+/// One row per dose the senior ticked; no row means not taken.
+model MedicationIntake {
+  id           String     @id @default(uuid()) @db.Uuid
+  medicationId String     @map("medication_id") @db.Uuid
+  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  day          DateTime   @db.Date
+  time         String
+  takenAt      DateTime   @default(now()) @map("taken_at")
+
+  @@unique([medicationId, day, time])
+  @@index([day])
+  @@map("medication_intakes")
   @@schema("care")
 }
 
@@ -549,6 +565,14 @@ enum AlertRule {
   @@schema("visits")
 }
 
+enum AlertOrigin {
+  VISIT
+  FAMILY
+  SENIOR
+
+  @@schema("visits")
+}
+
 enum AlertStatus {
   OPEN
   ACKNOWLEDGED
@@ -560,8 +584,11 @@ enum AlertStatus {
 model WellbeingAlert {
   id             String         @id @default(uuid()) @db.Uuid
   seniorId       String         @map("senior_id") @db.Uuid
-  checkId        String         @map("check_id") @db.Uuid
-  check          WellbeingCheck @relation(fields: [checkId], references: [id], onDelete: Restrict)
+  // Null when the circle raised the alert itself, outside any visit.
+  checkId        String?         @map("check_id") @db.Uuid
+  check          WellbeingCheck? @relation(fields: [checkId], references: [id], onDelete: Restrict)
+  origin         AlertOrigin     @default(VISIT)
+  raisedBy       String?         @map("raised_by") @db.Uuid
   indicator      String?
   rule           AlertRule
   status         AlertStatus    @default(OPEN)

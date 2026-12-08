@@ -25,6 +25,7 @@ const alertView = (a: WellbeingAlert) => ({
   seniorId: a.seniorId,
   rule: a.rule,
   indicator: a.indicator,
+  origin: a.origin,
   status: a.status,
   resolutionNote: a.resolutionNote,
   createdAt: a.createdAt,
@@ -78,6 +79,25 @@ export class WellbeingService {
         await this.rulesFor(seniorId),
       )
     ).map(alertView);
+  }
+
+  /** Open to the whole circle, the senior included: asking for help needs no right. */
+  async raise(seniorId: string, userId: string) {
+    const { role } = await this.access.require(seniorId, userId);
+    const open = await this.wellbeing.openRaised(seniorId);
+    if (open) return alertView(open);
+    const alert = await this.wellbeing.raise(
+      seniorId,
+      role === 'SENIOR' ? 'SENIOR' : 'FAMILY',
+      userId,
+    );
+    await this.audit.record({
+      actorId: userId,
+      action: 'alert.raised',
+      entity: 'senior',
+      entityId: seniorId,
+    });
+    return alertView(alert);
   }
 
   async acknowledge(alertId: string, userId: string) {

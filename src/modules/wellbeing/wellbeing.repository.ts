@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type {
+  AlertOrigin,
   AlertRule,
   AlertStatus,
   WellbeingAlert,
@@ -43,6 +44,23 @@ export class WellbeingRepository {
     return this.prisma.seniorProfile.findMany({
       where: { id: { in: ids } },
       select: { id: true, firstName: true, lastName: true, city: true },
+    });
+  }
+
+  /** The alert the circle already has open, so a second tap adds nothing. */
+  openRaised(seniorId: string): Promise<WellbeingAlert | null> {
+    return this.prisma.wellbeingAlert.findFirst({
+      where: { seniorId, status: 'OPEN', origin: { not: 'VISIT' } },
+    });
+  }
+
+  raise(
+    seniorId: string,
+    origin: AlertOrigin,
+    raisedBy: string,
+  ): Promise<WellbeingAlert> {
+    return this.prisma.wellbeingAlert.create({
+      data: { seniorId, rule: 'URGENT', origin, raisedBy },
     });
   }
 

@@ -58,6 +58,11 @@ export class WellbeingController {
     return this.wellbeing.alerts(id, user.id);
   }
 
+  @Post('seniors/:id/alerts')
+  raise(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.wellbeing.raise(id, user.id);
+  }
+
   @Post('alerts/:id/acknowledge')
   @HttpCode(200)
   acknowledge(

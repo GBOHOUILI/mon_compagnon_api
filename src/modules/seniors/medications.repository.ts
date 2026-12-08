@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { Medication, Prisma } from '../../generated/prisma/client.js';
+import type {
+  Medication,
+  MedicationIntake,
+  Prisma,
+} from '../../generated/prisma/client.js';
 
 @Injectable()
 export class MedicationsRepository {
@@ -30,5 +34,35 @@ export class MedicationsRepository {
     return count === 1
       ? this.prisma.medication.findUnique({ where: { id } })
       : null;
+  }
+
+  find(seniorId: string, id: string): Promise<Medication | null> {
+    return this.prisma.medication.findFirst({ where: { id, seniorId } });
+  }
+
+  /** Ticking twice keeps the first time. */
+  tick(
+    medicationId: string,
+    day: Date,
+    time: string,
+  ): Promise<MedicationIntake> {
+    return this.prisma.medicationIntake.upsert({
+      where: { medicationId_day_time: { medicationId, day, time } },
+      create: { medicationId, day, time },
+      update: {},
+    });
+  }
+
+  async untick(medicationId: string, day: Date, time: string): Promise<void> {
+    await this.prisma.medicationIntake.deleteMany({
+      where: { medicationId, day, time },
+    });
+  }
+
+  intakes(seniorId: string, day: Date): Promise<MedicationIntake[]> {
+    return this.prisma.medicationIntake.findMany({
+      where: { day, medication: { seniorId } },
+      orderBy: [{ time: 'asc' }, { takenAt: 'asc' }],
+    });
   }
 }
