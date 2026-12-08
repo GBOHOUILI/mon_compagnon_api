@@ -219,4 +219,53 @@ describe('visit photos (e2e)', () => {
       .expect(200);
     expect(body[0]).toMatchObject({ photoConsent: false, photos: [] });
   });
+
+  describe('consent withdrawal', () => {
+    const consent = (s: { seniorId: string }, type = 'PHOTOS') =>
+      `/api/v1/seniors/${s.seniorId}/consents/${type}`;
+
+    it('deletes every photo of the senior, rows and files', async () => {
+      const s = await setup();
+      await s.upload().expect(201);
+      const { body: kept } = await s.upload(JPEG, 'p.jpg').expect(201);
+      await s.complete().expect(200);
+
+      await s.holder.agent.delete(consent(s, 'WELLBEING')).expect(204);
+      expect(await s.prisma.visitPhoto.count()).toBe(2);
+
+      await s.holder.agent.delete(consent(s)).expect(204);
+      expect(await s.prisma.visitPhoto.count()).toBe(0);
+      expect(await storedFor(s.visit.id)).toEqual([]);
+      const { body } = await s.holder.agent
+        .get(`/api/v1/visits/${s.visit.id}/report`)
+        .expect(200);
+      expect(body.photos).toEqual([]);
+      await s.holder.agent.get(`${s.url}/${kept.id}`).expect(404);
+    });
+
+    it('during a visit: no more photo, and the visit still ends', async () => {
+      const s = await setup();
+      await s.upload().expect(201);
+      const senior = await s.add('SENIOR', 'SENIOR');
+      await senior.agent.delete(consent(s)).expect(204);
+      expect(await s.prisma.visitPhoto.count()).toBe(0);
+      const res = await s.upload().expect(409);
+      expect(res.body.message).toBe('No photo consent');
+      const { body } = await s.complete().expect(200);
+      expect(body.status).toBe('DONE');
+    });
+
+    it('leaves the photos of another senior', async () => {
+      const s = await setup();
+      await s.upload().expect(201);
+      const other = await setup();
+      await other.upload().expect(201);
+      await other.holder.agent.delete(consent(other)).expect(204);
+      expect(
+        await s.prisma.visitPhoto.count({ where: { visitId: s.visit.id } }),
+      ).toBe(1);
+      expect(await storedFor(s.visit.id)).toHaveLength(1);
+      expect(await storedFor(other.visit.id)).toEqual([]);
+    });
+  });
 });
