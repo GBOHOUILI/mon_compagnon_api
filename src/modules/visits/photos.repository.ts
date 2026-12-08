@@ -44,17 +44,10 @@ export class PhotosRepository {
     await this.prisma.visitPhoto.deleteMany({ where: { id } });
   }
 
-  /** Deletes every photo row of the senior's visits; returns their files. */
-  removeForSenior(seniorId: string): Promise<string[]> {
-    return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.visitPhoto.findMany({
-        where: { visit: { seniorId } },
-        select: { id: true, storageKey: true },
-      });
-      await tx.visitPhoto.deleteMany({
-        where: { id: { in: rows.map((r) => r.id) } },
-      });
-      return rows.map((r) => r.storageKey);
+  ofSenior(seniorId: string) {
+    return this.prisma.visitPhoto.findMany({
+      where: { visit: { seniorId } },
+      select: { id: true, storageKey: true },
     });
   }
 }

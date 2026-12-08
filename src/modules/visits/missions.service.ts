@@ -46,7 +46,11 @@ export class MissionsService {
     }
     // Only a visit in progress can still gain or lose a photo.
     const sent = await this.photos.list(
-      rows.filter((m) => m.status === 'IN_PROGRESS').map((m) => m.id),
+      rows
+        .filter(
+          (m) => m.status === 'IN_PROGRESS' && photoConsent.has(m.seniorId),
+        )
+        .map((m) => m.id),
     );
     const early = (await this.settings.get('checkInEarlyMinutes')) * 60_000;
     return rows.map((m) => ({

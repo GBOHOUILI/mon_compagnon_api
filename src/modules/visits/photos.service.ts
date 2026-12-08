@@ -65,8 +65,7 @@ export class PhotosService {
     // A consent withdrawn while the file was being written has already
     // cleaned up: without this second look the photo would outlive it.
     if (!(await this.consents.isActive(visit.seniorId, 'PHOTOS'))) {
-      await this.photos.remove(photo.id);
-      await this.storage.delete(storageKey);
+      await this.drop(photo);
       throw new ConflictException('No photo consent');
     }
     return { id: photo.id, createdAt: photo.createdAt };
@@ -77,16 +76,20 @@ export class PhotosService {
     const photo = await this.photos.find(visitId, photoId);
     if (!photo) throw new NotFoundException('Photo not found');
     await this.inProgress(visitId, userId);
-    await this.photos.remove(photo.id);
-    await this.storage.delete(photo.storageKey);
+    await this.drop(photo);
   }
 
-  /** The visit's circle or its own companion; anyone else sees no photo. */
+  /**
+   * The visit's circle or its own companion; anyone else sees no photo. And
+   * no one does without the consent, even if the clean-up after a withdrawal
+   * has not finished.
+   */
   async read(visitId: string, photoId: string, user: AuthUser) {
     const photo = await this.photos.find(visitId, photoId);
     const visit = photo && (await this.visits.findById(visitId));
     const allowed =
       visit &&
+      (await this.consents.isActive(visit.seniorId, 'PHOTOS')) &&
       (await (
         user.role === 'COMPANION'
           ? this.missions.own(visitId, user.id)
@@ -105,17 +108,26 @@ export class PhotosService {
     };
   }
 
-  async listFor(visitId: string) {
+  async listFor(visitId: string, seniorId: string) {
+    if (!(await this.consents.isActive(seniorId, 'PHOTOS'))) return [];
     return (await this.photos.list([visitId])).map(({ id, createdAt }) => ({
       id,
       createdAt,
     }));
   }
 
-  /** Rows first: a file that fails to go leaves nothing anyone can open. */
   async deleteForSenior(seniorId: string): Promise<void> {
-    for (const key of await this.photos.removeForSenior(seniorId))
-      await this.storage.delete(key);
+    for (const photo of await this.photos.ofSenior(seniorId))
+      await this.drop(photo);
+  }
+
+  /**
+   * File first, then its row: if the storage fails the row is still there
+   * to try again, where the other order would leave a file nobody can find.
+   */
+  private async drop(photo: { id: string; storageKey: string }) {
+    await this.storage.delete(photo.storageKey);
+    await this.photos.remove(photo.id);
   }
 
   private async inProgress(visitId: string, userId: string): Promise<Visit> {

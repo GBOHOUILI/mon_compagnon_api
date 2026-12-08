@@ -213,7 +213,7 @@ export class VisitsService {
       checkInAt: visit.checkInAt,
       checkOutAt: visit.checkOutAt,
       createdAt: report.createdAt,
-      photos: await this.photos.listFor(visitId),
+      photos: await this.photos.listFor(visitId, visit.seniorId),
     };
   }
 

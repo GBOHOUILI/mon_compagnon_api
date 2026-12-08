@@ -1,5 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
 import { readdir } from 'node:fs/promises';
+import {
+  FILE_STORAGE,
+  type FileStorage,
+} from '../src/core/storage/file-storage.js';
+import { MAX_UPLOAD_BYTES } from '../src/core/storage/upload.js';
+import { ConsentsService } from '../src/modules/consents/consents.service.js';
 import { join } from 'node:path';
 import { createTestApp, resetDatabase, signUp } from './app.js';
 import {
@@ -267,5 +273,70 @@ describe('visit photos (e2e)', () => {
       expect(await storedFor(s.visit.id)).toHaveLength(1);
       expect(await storedFor(other.visit.id)).toEqual([]);
     });
+
+    it('a storage failure hides the photos at once and a second try finishes', async () => {
+      const s = await setup();
+      const { body: a } = await s.upload().expect(201);
+      await s.upload().expect(201);
+      await s.complete().expect(200);
+      const storage = app.get<FileStorage>(FILE_STORAGE);
+      const broken = vi
+        .spyOn(storage, 'delete')
+        .mockRejectedValueOnce(new Error('storage down'));
+      await s.holder.agent.delete(consent(s)).expect(500);
+      broken.mockRestore();
+
+      await s.holder.agent.get(`${s.url}/${a.id}`).expect(404);
+      await s.companion.agent.get(`${s.url}/${a.id}`).expect(404);
+      const { body } = await s.holder.agent
+        .get(`/api/v1/visits/${s.visit.id}/report`)
+        .expect(200);
+      expect(body.photos).toEqual([]);
+
+      await s.holder.agent.delete(consent(s)).expect(204);
+      expect(await s.prisma.visitPhoto.count()).toBe(0);
+      expect(await storedFor(s.visit.id)).toEqual([]);
+    });
+
+    it('withdrawn while a photo is being stored: the photo does not stay', async () => {
+      const s = await setup(false);
+      // Consent seen as given when the upload starts, gone when it ends.
+      const seen = vi
+        .spyOn(app.get(ConsentsService), 'isActive')
+        .mockResolvedValueOnce(true);
+      const res = await s.upload().expect(409);
+      seen.mockRestore();
+      expect(res.body.message).toBe('No photo consent');
+      expect(await s.prisma.visitPhoto.count()).toBe(0);
+      expect(await storedFor(s.visit.id)).toEqual([]);
+    });
+  });
+
+  it('a removal whose file cannot be deleted can be tried again', async () => {
+    const s = await setup();
+    const { body: a } = await s.upload().expect(201);
+    const broken = vi
+      .spyOn(app.get<FileStorage>(FILE_STORAGE), 'delete')
+      .mockRejectedValueOnce(new Error('storage down'));
+    await s.companion.agent.delete(`${s.url}/${a.id}`).expect(500);
+    broken.mockRestore();
+    await s.companion.agent.delete(`${s.url}/${a.id}`).expect(204);
+    expect(await storedFor(s.visit.id)).toEqual([]);
+  });
+
+  it('refuses a file over 5 MiB', async () => {
+    const s = await setup();
+    const big = Buffer.concat([PNG, Buffer.alloc(MAX_UPLOAD_BYTES)]);
+    await s.upload(big).expect(413);
+    expect(await storedFor(s.visit.id)).toEqual([]);
+  });
+
+  it('a plain member of the circle reads the photo, a removed one does not', async () => {
+    const s = await setup();
+    const { body: a } = await s.upload().expect(201);
+    const member = await s.add('MEMBER');
+    await member.agent.get(`${s.url}/${a.id}`).expect(200);
+    await s.prisma.circleMember.deleteMany({ where: { userId: member.id } });
+    await member.agent.get(`${s.url}/${a.id}`).expect(404);
   });
 });
