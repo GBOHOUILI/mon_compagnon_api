@@ -921,3 +921,27 @@ model PayoutAccount {
   @@map("payout_accounts")
   @@schema("billing")
 }
+
+// ---------- growth: public survey ----------
+
+/// An answer to the public survey. No account behind it; `contact` is kept
+/// only when the person asked to be called back.
+model SurveyResponse {
+  id           String   @id @default(uuid()) @db.Uuid
+  profile      String
+  city         String?
+  relative     String?
+  interest     Int
+  features     String[]
+  budget       String?
+  payments     String[]
+  blockers     String?
+  expectations String?
+  wantsToJoin  Boolean  @default(false) @map("wants_to_join")
+  contact      String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("survey_responses")
+  @@schema("growth")
+}

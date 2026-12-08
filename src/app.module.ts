@@ -12,6 +12,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { CompanionsModule } from './modules/companions/companions.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { SeniorsModule } from './modules/seniors/seniors.module.js';
+import { SurveysModule } from './modules/surveys/surveys.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 import { ConsentsModule } from './modules/consents/consents.module.js';
@@ -56,6 +57,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     BillingModule,
     PayoutsModule,
     JobsModule,
+    SurveysModule,
   ],
   // Registered before AuthModule's guard: throttling runs first.
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
