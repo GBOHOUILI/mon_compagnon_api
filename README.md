@@ -198,6 +198,23 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
 - **Réglages** (`/admin/settings`, super admin) : délais et montants
   ci-dessus, modifiables sans déploiement.
 
+### Photos de visite
+
+- L'accompagnant de la visite joint des photos tant qu'elle est en cours
+  (`POST /visits/:id/photos`, multipart `file`) et peut en retirer
+  (`DELETE /visits/:id/photos/:photoId`). JPEG ou PNG reconnus sur leurs
+  premiers octets, 5 Mo et 5 photos par visite au plus.
+- Rien sans le consentement `PHOTOS` du senior
+  (`PUT /seniors/:id/consents/PHOTOS`, titulaire ou senior). Le retirer
+  **supprime** toutes les photos du senior, fichiers compris.
+- Lecture (`GET /visits/:id/photos/:photoId`) : le cercle du senior et
+  l'accompagnant de la visite, toujours à travers l'API
+  (`Cache-Control: private, no-store`), jamais par une URL publique. Le
+  compte rendu (`GET /visits/:id/report`) liste les photos.
+- Le site réduit chaque photo à 1 600 px et la réencode avant l'envoi, ce qui
+  retire ses métadonnées (GPS). L'API ne le fait pas : un envoi qui contourne
+  le site garde les siennes.
+
 ## Parrainage (`growth`)
 
 - Chaque compte a un code personnel (`GET /referrals/me`, lien
