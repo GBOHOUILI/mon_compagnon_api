@@ -7,6 +7,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
 } from 'class-validator';
@@ -41,4 +42,26 @@ export class MedicationResponseDto {
   @ApiProperty({ nullable: true }) instructions: string | null;
   @ApiProperty() times: string[];
   @ApiProperty() active: boolean;
+}
+
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+export class IntakeParamsDto {
+  @IsUUID() id: string;
+  @IsUUID() medId: string;
+  @Matches(DAY) day: string;
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time: string;
+}
+
+export class IntakesQueryDto {
+  @ApiProperty({ example: '2026-12-08' })
+  @Matches(DAY)
+  date: string;
+}
+
+export class IntakeResponseDto {
+  @ApiProperty() medicationId: string;
+  @ApiProperty({ example: '2026-12-08' }) day: string;
+  @ApiProperty({ example: '08:00' }) time: string;
+  @ApiProperty() takenAt: Date;
 }

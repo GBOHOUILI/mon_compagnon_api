@@ -8,6 +8,8 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
+  Query,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -16,6 +18,9 @@ import {
 } from '../../core/common/auth/current-user.decorator.js';
 import {
   CreateMedicationDto,
+  IntakeParamsDto,
+  IntakeResponseDto,
+  IntakesQueryDto,
   MedicationResponseDto,
   UpdateMedicationDto,
 } from './dto/medication.dto.js';
@@ -32,6 +37,32 @@ export class MedicationsController {
     @CurrentUser() user: AuthUser,
   ): Promise<MedicationResponseDto[]> {
     return this.meds.list(id, user.id);
+  }
+
+  @Get('intakes')
+  intakes(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: IntakesQueryDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<IntakeResponseDto[]> {
+    return this.meds.intakes(id, query.date, user.id);
+  }
+
+  @Put(':medId/intakes/:day/:time')
+  tick(
+    @Param() p: IntakeParamsDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<IntakeResponseDto> {
+    return this.meds.tick(p.id, p.medId, p.day, p.time, user.id);
+  }
+
+  @Delete(':medId/intakes/:day/:time')
+  @HttpCode(204)
+  untick(
+    @Param() p: IntakeParamsDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<void> {
+    return this.meds.untick(p.id, p.medId, p.day, p.time, user.id);
   }
 
   @Post()

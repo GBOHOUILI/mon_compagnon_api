@@ -144,21 +144,23 @@ Chaque lecture des médicaments ou d'une pièce est inscrite au journal d'audit.
 
 ## Accompagnement (`care`)
 
-| Route                                            | Qui                                  | Rôle                                                  |
-| ------------------------------------------------ | ------------------------------------ | ----------------------------------------------------- |
-| `POST /seniors`                                  | proche (FAMILY)                      | crée le profil ; l'auteur devient titulaire du cercle |
-| `GET /seniors`, `GET /seniors/:id`               | membres du cercle                    | profil déchiffré + `myRole`                           |
-| `PATCH /seniors/:id`                             | titulaire                            | profil, plafond de dépense mensuel du senior          |
-| `GET/PATCH /seniors/:id/circle`                  | membres / titulaire                  | mode de partage de la cagnotte                        |
-| `PATCH/DELETE /seniors/:id/members/:userId`      | titulaire (ou soi-même pour quitter) | part fixe, accès au signal précoce                    |
-| `POST/GET/DELETE /seniors/:id/invitations`       | titulaire                            | lien d'invitation (7 jours, usage unique)             |
-| `GET /invitations/:token`                        | public                               | aperçu de l'invitation                                |
-| `POST /invitations/:token/accept`                | proche ou senior connecté            | rejoint le cercle                                     |
-| `GET/POST/PATCH/DELETE /seniors/:id/medications` | proches ; le senior en lecture       | liste chiffrée, lectures auditées                     |
-| `PUT/GET /companions/me`, `…/availability`       | accompagnant                         | profil, Mobile Money masqué, semaine type             |
-| `POST/GET /companions/me/documents`              | accompagnant                         | pièces (PDF, JPEG, PNG, 5 Mo max)                     |
-| `GET /companions?city=`                          | proches, seniors                     | accompagnants vérifiés seulement                      |
-| `/admin/verifications…`                          | équipe avec `OPS`                    | file d'attente, lecture des pièces, décisions         |
+| Route                                                | Qui                                  | Rôle                                                   |
+| ---------------------------------------------------- | ------------------------------------ | ------------------------------------------------------ |
+| `POST /seniors`                                      | proche (FAMILY)                      | crée le profil ; l'auteur devient titulaire du cercle  |
+| `GET /seniors`, `GET /seniors/:id`                   | membres du cercle                    | profil déchiffré + `myRole`                            |
+| `PATCH /seniors/:id`                                 | titulaire                            | profil, plafond de dépense mensuel du senior           |
+| `GET/PATCH /seniors/:id/circle`                      | membres / titulaire                  | mode de partage de la cagnotte                         |
+| `PATCH/DELETE /seniors/:id/members/:userId`          | titulaire (ou soi-même pour quitter) | part fixe, accès au signal précoce                     |
+| `POST/GET/DELETE /seniors/:id/invitations`           | titulaire                            | lien d'invitation (7 jours, usage unique)              |
+| `GET /invitations/:token`                            | public                               | aperçu de l'invitation                                 |
+| `POST /invitations/:token/accept`                    | proche ou senior connecté            | rejoint le cercle                                      |
+| `GET/POST/PATCH/DELETE /seniors/:id/medications`     | proches ; le senior en lecture       | liste chiffrée, lectures auditées                      |
+| `PUT/DELETE …/medications/:medId/intakes/:day/:time` | le senior seul                       | coche ou décoche une prise (jour à ±1 du jour courant) |
+| `GET /seniors/:id/medications/intakes?date=`         | membres du cercle                    | prises cochées d'un jour, lectures auditées            |
+| `PUT/GET /companions/me`, `…/availability`           | accompagnant                         | profil, Mobile Money masqué, semaine type              |
+| `POST/GET /companions/me/documents`                  | accompagnant                         | pièces (PDF, JPEG, PNG, 5 Mo max)                      |
+| `GET /companions?city=`                              | proches, seniors                     | accompagnants vérifiés seulement                       |
+| `/admin/verifications…`                              | équipe avec `OPS`                    | file d'attente, lecture des pièces, décisions          |
 
 Quelqu'un hors du cercle reçoit `404 Senior not found`, exactement comme pour un
 identifiant inconnu.
@@ -195,6 +197,10 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   `URGENT`, `SHARP_DROP`, `TWO_DROPS`. L'urgence part toujours ; l'historique
   et les alertes de tendance sont réservés aux formules avec historique.
   L'équipe `OPS` traite les alertes (`/admin/alerts`).
+- **Signalement par le cercle** (`POST /seniors/:id/alerts`, tout membre,
+  senior compris) : crée une alerte `URGENT` d'origine `FAMILY` ou `SENIOR`,
+  sans visite ; une seule ouverte à la fois par senior. Personne n'est
+  prévenu en temps réel : l'alerte attend dans `/admin/alerts`.
 - **Réglages** (`/admin/settings`, super admin) : délais et montants
   ci-dessus, modifiables sans déploiement.
 
