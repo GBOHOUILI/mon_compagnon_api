@@ -224,6 +224,15 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   retire ses métadonnées (GPS). L'API ne le fait pas : un envoi qui contourne
   le site garde les siennes.
 
+## Sondage public (`growth`)
+
+- `POST /survey-responses` : ouvert à tous, 5 envois par minute, refusé sans
+  `consent: true`. Le contact n'est conservé que si la personne demande à
+  être recontactée.
+- `GET /admin/survey-responses?cursor=` (équipe avec `MARKETING`) : réponses
+  par 50 et totaux (nombre, intérêt moyen, demandes de rappel), lecture
+  auditée.
+
 ## Parrainage (`growth`)
 
 - Chaque compte a un code personnel (`GET /referrals/me`, lien
