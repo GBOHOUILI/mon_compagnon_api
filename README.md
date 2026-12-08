@@ -160,6 +160,9 @@ Chaque lecture des médicaments ou d'une pièce est inscrite au journal d'audit.
 | `PUT/GET /companions/me`, `…/availability`           | accompagnant                         | profil, Mobile Money masqué, semaine type              |
 | `POST/GET /companions/me/documents`                  | accompagnant                         | pièces (PDF, JPEG, PNG, 5 Mo max)                      |
 | `GET /companions?city=`                              | proches, seniors                     | accompagnants vérifiés seulement                       |
+| `GET /admin/users?role=&status=&q=&cursor=`          | équipe avec `SUPPORT`                | comptes clients, 50 par page, lecture auditée          |
+| `GET /admin/visits?status=&from=&to=&cursor=`        | équipe avec `OPS`                    | toutes les visites, 50 par page                        |
+| `GET /admin/stats`                                   | équipe avec `OPS`                    | comptes, abonnements, visites du mois, alertes         |
 | `/admin/verifications…`                              | équipe avec `OPS`                    | file d'attente, lecture des pièces, décisions          |
 
 Quelqu'un hors du cercle reçoit `404 Senior not found`, exactement comme pour un
