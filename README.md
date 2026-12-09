@@ -235,6 +235,23 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   minute), `POST /seniors/:id/messages/read`.
 - Pas de temps réel : le front relit le fil à intervalle régulier.
 
+## Profil et photos
+
+- `PATCH /users/me` : prénom et nom (1 à 60 caractères), audité. Refusé au
+  senior (sa fiche est tenue par la famille) et à l'accompagnant en cours de
+  vérification ou vérifié (`409`, le nom est celui de la pièce d'identité).
+- `PUT|DELETE /users/me/photo`, `GET /users/:id/photo` ; `PUT|DELETE|GET
+  /seniors/:id/photo` (titulaire ou senior pour modifier). La photo du senior
+  est aussi l'avatar de son compte.
+- Chaque photo, comme les photos de visite, est réencodée en JPEG par `sharp` :
+  les métadonnées, dont la position GPS, disparaissent. Profil : carré de
+  512 px ; visite : 1 600 px au plus.
+- Lecture : soi-même, le cercle, l'accompagnant d'un fil commun (règle des
+  30 jours), toute personne connectée pour un accompagnant vérifié, le support
+  (et OPS pour un accompagnant). Sinon `404`.
+- Les réponses portent `photoUrl` (`…/photo?v=<date>`, ou `null`). Un
+  accompagnant n'est vérifié qu'avec une photo de profil.
+
 ## Sondage public (`growth`)
 
 - `POST /survey-responses` : ouvert à tous, 5 envois par minute, refusé sans

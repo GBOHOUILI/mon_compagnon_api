@@ -1,3 +1,4 @@
+import { seniorPhotoUrl } from '../../core/common/photo-url.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type {
@@ -86,6 +87,7 @@ export class SeniorsService {
       emergencyPhone: s.emergencyPhone,
       monthlySpendCapXof: s.monthlySpendCapXof,
       hasAccount: s.userId !== null,
+      photoUrl: seniorPhotoUrl(s),
       myRole,
     };
   }

@@ -17,6 +17,7 @@ const seniorForCompanion = {
       city: true,
       district: true,
       addressEnc: true,
+      photoUpdatedAt: true,
     },
   },
 } satisfies Prisma.VisitInclude;

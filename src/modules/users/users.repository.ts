@@ -14,6 +14,13 @@ export class UsersRepository {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
+  seniorPhotoOf(userId: string) {
+    return this.prisma.seniorProfile.findFirst({
+      where: { userId, deletedAt: null },
+      select: { id: true, photoUpdatedAt: true },
+    });
+  }
+
   findByEmail(email: string): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { email } });
   }

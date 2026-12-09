@@ -1,3 +1,4 @@
+import { userPhotoUrl } from '../../core/common/photo-url.js';
 import {
   BadRequestException,
   ConflictException,
@@ -49,6 +50,7 @@ export function familyView(v: VisitWithCompanion) {
       firstName: companion.user.firstName,
       lastInitial: `${companion.user.lastName.charAt(0).toUpperCase()}.`,
       phone: maskPhone(companion.user.phone),
+      photoUrl: userPhotoUrl(companion.user),
     },
   };
 }

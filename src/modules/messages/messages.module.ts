@@ -8,5 +8,6 @@ import { MessagesService } from './messages.service.js';
   imports: [SeniorsModule],
   controllers: [MessagesController],
   providers: [MessagesService, MessagesRepository],
+  exports: [MessagesService],
 })
 export class MessagesModule {}

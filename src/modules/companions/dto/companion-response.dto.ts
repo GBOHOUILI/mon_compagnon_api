@@ -28,4 +28,5 @@ export class PublicCompanionDto {
   @ApiProperty({ nullable: true }) district: string | null;
   @ApiProperty() languages: string[];
   @ApiProperty({ nullable: true }) bio: string | null;
+  @ApiProperty({ nullable: true }) photoUrl: string | null;
 }

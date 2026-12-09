@@ -7,6 +7,7 @@ import {
 import { MAX_UPLOAD_BYTES } from '../src/core/storage/upload.js';
 import { ConsentsService } from '../src/modules/consents/consents.service.js';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { createTestApp, resetDatabase, signUp } from './app.js';
 import {
   bookingSetup,
@@ -15,10 +16,13 @@ import {
   visitInProgress,
 } from './fixtures.js';
 
-const PNG = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4,
-]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7]);
+/** Real pictures; the JPEG carries a GPS position, as a phone writes it. */
+const picture = () =>
+  sharp({
+    create: { width: 2400, height: 1600, channels: 3, background: '#c75b39' },
+  });
+let PNG: Buffer;
+let JPEG: Buffer;
 const REPORT =
   'Nous avons marché jusqu’au marché de Dantokpa, Maman a bien mangé et a ri.';
 
@@ -33,6 +37,11 @@ describe('visit photos (e2e)', () => {
   let app: INestApplication;
   beforeAll(async () => {
     app = await createTestApp();
+    PNG = await picture().png().toBuffer();
+    JPEG = await picture()
+      .jpeg()
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '6/1 21/1 0/1' } })
+      .toBuffer();
   });
   beforeEach(() => resetDatabase(app));
   afterAll(() => app.close());
@@ -66,24 +75,36 @@ describe('visit photos (e2e)', () => {
     });
     expect(row).toMatchObject({
       visitId: s.visit.id,
-      contentType: 'image/png',
-      sizeBytes: PNG.length,
+      contentType: 'image/jpeg',
     });
+    expect(row.sizeBytes).toBeLessThan(PNG.length);
 
     const senior = await s.add('SENIOR', 'SENIOR');
     for (const agent of [s.holder.agent, senior.agent, s.companion.agent]) {
       const res = await agent.get(`${s.url}/${body.id}`).expect(200);
-      expect(Buffer.compare(res.body as Buffer, PNG)).toBe(0);
-      expect(res.headers['content-type']).toBe('image/png');
+      expect(res.body.length).toBe(row.sizeBytes);
+      expect(res.headers['content-type']).toBe('image/jpeg');
       expect(res.headers['cache-control']).toBe('private, no-store');
     }
   });
 
-  it('takes a JPEG too', async () => {
+  it('re-encodes a phone JPEG: 1600 px at most, no position left', async () => {
     const s = await setup();
     const { body } = await s.upload(JPEG, 'p.jpg').expect(201);
     const res = await s.holder.agent.get(`${s.url}/${body.id}`).expect(200);
     expect(res.headers['content-type']).toBe('image/jpeg');
+    const meta = await sharp(res.body as Buffer).metadata();
+    expect(meta).toMatchObject({ width: 1600, height: 1067 });
+    expect(meta.exif).toBeUndefined();
+  });
+
+  it('refuses bytes that only look like a picture', async () => {
+    const s = await setup();
+    const res = await s
+      .upload(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 8, 7]), 'p.jpg')
+      .expect(400);
+    expect(res.body.message).toBe('Unreadable image');
+    expect(await storedFor(s.visit.id)).toEqual([]);
   });
 
   it('refuses a photo without the senior’s consent', async () => {

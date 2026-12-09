@@ -1,3 +1,4 @@
+import { seniorPhotoUrl } from '../../core/common/photo-url.js';
 import {
   BadRequestException,
   ConflictException,
@@ -173,6 +174,7 @@ export class MissionsService {
           ADDRESS_VISIBLE.includes(v.status) && senior.addressEnc
             ? this.cipher.decrypt(senior.addressEnc)
             : null,
+        photoUrl: seniorPhotoUrl(senior),
       },
     };
   }

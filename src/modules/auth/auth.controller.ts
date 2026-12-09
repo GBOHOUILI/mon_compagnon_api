@@ -141,6 +141,6 @@ export class AuthController {
   async me(@CurrentUser() current: AuthUser) {
     const user = await this.users.findById(current.id);
     if (!user) throw new NotFoundException('User not found');
-    return UserResponseDto.from(user);
+    return UserResponseDto.from(user, await this.users.photoUrlOf(user));
   }
 }

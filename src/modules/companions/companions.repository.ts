@@ -59,7 +59,16 @@ export class CompanionsRepository {
         user: { status: 'ACTIVE', deletedAt: null },
         ...(city ? { city: { equals: city, mode: 'insensitive' } } : {}),
       },
-      include: { user: { select: { firstName: true, lastName: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            photoUpdatedAt: true,
+          },
+        },
+      },
       orderBy: { verifiedAt: 'asc' },
     });
   }

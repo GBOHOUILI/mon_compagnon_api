@@ -12,6 +12,7 @@ import {
   type FileStorage,
 } from '../../core/storage/file-storage.js';
 import { detectFileType } from '../../core/storage/upload.js';
+import { toVisitPhoto } from '../../core/storage/image.js';
 import type { Visit } from '../../generated/prisma/client.js';
 import { ConsentsService } from '../consents/consents.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
@@ -46,12 +47,18 @@ export class PhotosService {
     const contentType = detectFileType(file.buffer);
     if (!contentType || !IMAGES.includes(contentType))
       throw new BadRequestException('File must be a JPEG or PNG');
+    const data = await toVisitPhoto(file.buffer);
 
     const storageKey = `visits/${visitId}/${randomUUID()}`;
-    await this.storage.put(storageKey, file.buffer);
+    await this.storage.put(storageKey, data);
     const photo = await this.photos
       .add(
-        { visitId, storageKey, contentType, sizeBytes: file.size },
+        {
+          visitId,
+          storageKey,
+          contentType: 'image/jpeg',
+          sizeBytes: data.length,
+        },
         MAX_VISIT_PHOTOS,
       )
       .catch(async (e: unknown) => {
