@@ -20,8 +20,17 @@ export class ProfileRepository {
     });
   }
 
+  /** A senior's record carries the same name as their account. */
   rename(id: string, data: { firstName?: string; lastName?: string }) {
-    return this.prisma.user.update({ where: { id }, data });
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({ where: { id }, data });
+      if (user.role === 'SENIOR')
+        await tx.seniorProfile.updateMany({
+          where: { userId: id },
+          data: { firstName: user.firstName, lastName: user.lastName },
+        });
+      return user;
+    });
   }
 
   senior(id: string) {

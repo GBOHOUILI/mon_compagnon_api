@@ -19,8 +19,10 @@ import type {
 } from './dto/medication.dto.js';
 import { MedicationsRepository } from './medications.repository.js';
 
-// The senior reads their list; only relatives change it.
-const EDITORS = { roles: ['HOLDER', 'MEMBER'] as ('HOLDER' | 'MEMBER')[] };
+// A senior with an account runs their own treatment, as relatives do.
+const EDITORS = {
+  roles: ['HOLDER', 'MEMBER', 'SENIOR'] as ('HOLDER' | 'MEMBER' | 'SENIOR')[],
+};
 // A tick is the senior's own word: nobody else may say a dose was taken.
 const TAKER = { roles: ['SENIOR'] as 'SENIOR'[] };
 const DAY_MS = 86_400_000;

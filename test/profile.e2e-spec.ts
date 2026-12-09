@@ -68,14 +68,6 @@ describe('profile and photos (e2e)', () => {
         .expect(400);
     });
 
-    it('a senior does not rename themself: the family keeps the record', async () => {
-      const s = await signUp(app, 'SENIOR');
-      await s.agent
-        .patch('/api/v1/users/me')
-        .send({ firstName: 'Afi' })
-        .expect(403);
-    });
-
     it('a companion name is frozen once sent for checking or verified', async () => {
       const c = await signUp(app, 'COMPANION', 'Julienne');
       await c.agent

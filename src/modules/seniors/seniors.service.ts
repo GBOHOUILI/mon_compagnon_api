@@ -1,5 +1,9 @@
 import { seniorPhotoUrl } from '../../core/common/photo-url.js';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type {
   CircleRole,
@@ -45,9 +49,15 @@ export class SeniorsService {
     dto: UpdateSeniorDto,
     userId: string,
   ): Promise<SeniorResponseDto> {
-    await this.access.require(id, userId, { holder: true });
+    const { role } = await this.access.require(id, userId);
+    // The senior keeps their own record; relatives other than the holder read it.
+    if (role === 'MEMBER')
+      throw new ForbiddenException('Only the holder can do this');
+    // The cap limits what the senior spends from the family's money.
+    if (role === 'SENIOR' && dto.monthlySpendCapXof !== undefined)
+      throw new ForbiddenException('Only the holder sets the spending cap');
     const senior = await this.seniors.update(id, this.toColumns(dto));
-    return this.toResponse(senior, 'HOLDER');
+    return this.toResponse(senior, role);
   }
 
   private async load(id: string): Promise<SeniorProfile> {

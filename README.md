@@ -235,10 +235,18 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   minute), `POST /seniors/:id/messages/read`.
 - Pas de temps réel : le front relit le fil à intervalle régulier.
 
+## Senior autonome
+
+- Un senior qui a un compte tient sa propre fiche (`PATCH /seniors/:id`, sauf
+  `monthlySpendCapXof`, réservé au titulaire), son nom (`PATCH /users/me`, la
+  fiche et le compte gardent le même nom), ses médicaments et ses
+  autorisations. Le cercle, les invitations et la cagnotte restent au
+  titulaire ; un simple membre lit la fiche sans la modifier.
+
 ## Profil et photos
 
-- `PATCH /users/me` : prénom et nom (1 à 60 caractères), audité. Refusé au
-  senior (sa fiche est tenue par la famille) et à l'accompagnant en cours de
+- `PATCH /users/me` : prénom et nom (1 à 60 caractères), audité. Refusé à
+  l'accompagnant en cours de
   vérification ou vérifié (`409`, le nom est celui de la pièce d'identité).
 - `PUT|DELETE /users/me/photo`, `GET /users/:id/photo` ; `PUT|DELETE|GET
   /seniors/:id/photo` (titulaire ou senior pour modifier). La photo du senior
