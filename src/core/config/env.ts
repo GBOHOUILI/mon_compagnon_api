@@ -1,6 +1,7 @@
 import { plainToInstance, Type } from 'class-transformer';
 import {
   IsIn,
+  IsEmail,
   IsInt,
   IsOptional,
   IsString,
@@ -178,6 +179,38 @@ export class Env {
     },
   })
   KKIAPAY_SANDBOX: 'true' | 'false' = 'true';
+
+  /** E-mail sending: console and memory print or keep, brevo sends. */
+  @ValidateBy({
+    name: 'isUsableMailProvider',
+    validator: {
+      validate: (v: unknown, args) =>
+        v === 'brevo' ||
+        (['console', 'memory'].includes(v as string) &&
+          (args?.object as Env | undefined)?.NODE_ENV !== 'production'),
+      defaultMessage: () =>
+        'must be console, memory or brevo, and brevo in production',
+    },
+  })
+  MAIL_PROVIDER: 'console' | 'memory' | 'brevo' = 'console';
+
+  @ValidateIf((e: Env) => e.MAIL_PROVIDER === 'brevo')
+  @IsString()
+  @MinLength(1)
+  MAIL_API_KEY?: string;
+
+  /** Sender address, on a domain with SPF and DKIM set up at the provider. */
+  @ValidateIf((e: Env) => e.MAIL_PROVIDER === 'brevo')
+  @IsEmail()
+  MAIL_FROM?: string;
+
+  @IsString()
+  MAIL_FROM_NAME = 'Mon Compagnon';
+
+  /** Team mailbox told of every emergency raised by a circle. */
+  @IsOptional()
+  @IsEmail()
+  TEAM_ALERT_EMAIL?: string;
 
   /** Scheduled work (pg-boss); off in tests, which call the scheduler directly. */
   @IsIn(['true', 'false'])

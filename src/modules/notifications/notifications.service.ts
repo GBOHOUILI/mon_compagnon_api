@@ -1,6 +1,13 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { beninDate } from '../../core/common/benin-time.js';
+import type { Env } from '../../core/config/env.js';
 import type { NotificationKind } from '../../generated/prisma/client.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { CATEGORY } from './email/email.categories.js';
+import { EmailRepository } from './email/email.repository.js';
+import { MAIL_SENDER, type MailSender } from './email/mail.sender.js';
+import { teamUrgentMail } from './email/mail.templates.js';
 import { COMPANION_WINDOW_MS } from '../messages/message.rules.js';
 import { linkFor } from './notification.links.js';
 import {
@@ -20,7 +27,13 @@ export const KEEP_DAYS = 90;
 export class NotificationsService {
   private readonly logger = new Logger('Notifications');
 
-  constructor(private readonly repo: NotificationsRepository) {}
+  constructor(
+    private readonly repo: NotificationsRepository,
+    private readonly emails: EmailRepository,
+    private readonly settings: SettingsService,
+    private readonly config: ConfigService<Env, true>,
+    @Inject(MAIL_SENDER) private readonly mailer: MailSender,
+  ) {}
 
   async feed(userId: string) {
     const [rows, unread] = await Promise.all([
@@ -152,14 +165,25 @@ export class NotificationsService {
         this.repo.circle(seniorId),
         this.repo.user(byUserId),
       ]);
+      const title = `${by.firstName} a signalé une urgence pour ${firstName}`;
       await this.send(
         (circle?.members ?? [])
           .map((m) => m.user)
           .filter((u) => u.id !== byUserId),
         'URGENT',
-        `${by.firstName} a signalé une urgence pour ${firstName}`,
+        title,
         seniorId,
       );
+      const team = this.config.get('TEAM_ALERT_EMAIL', { infer: true });
+      // Straight away, outside the quota: the team must know at once.
+      if (team)
+        await this.mailer.send(
+          teamUrgentMail(
+            team,
+            title,
+            `${this.config.get('FRONT_ORIGIN', { infer: true })}/admin/alertes`,
+          ),
+        );
     });
   }
 
@@ -187,20 +211,44 @@ export class NotificationsService {
     return Promise.all(ids.map((id) => this.repo.user(id)));
   }
 
-  private send(
+  private async send(
     to: Recipient[],
     kind: NotificationKind,
     title: string,
     seniorId?: string,
   ) {
-    const rows: NewNotification[] = unique(to).map((r) => ({
+    const people = unique(to);
+    if (people.length === 0) return;
+    const category = CATEGORY[kind];
+    const mailable = new Set(
+      category === undefined
+        ? []
+        : (await this.emails.users(people.map((p) => p.id)))
+            .filter(
+              (u) =>
+                u.email &&
+                u.emailVerifiedAt &&
+                (category === null || !u.mutedEmail.includes(category)),
+            )
+            .map((u) => u.id),
+    );
+    // A message waits: read in the meantime, it is not e-mailed.
+    const delay =
+      kind === 'MESSAGE'
+        ? (await this.settings.get('messageEmailDelayMinutes')) * 60_000
+        : 0;
+    const dueAt = new Date(Date.now() + delay);
+    const rows: NewNotification[] = people.map((r) => ({
       userId: r.id,
       kind,
       title,
       link: linkFor(kind, r.role),
       seniorId,
+      ...(mailable.has(r.id)
+        ? { emailStatus: 'PENDING' as const, emailDueAt: dueAt }
+        : {}),
     }));
-    return this.repo.insert(rows);
+    await this.repo.insert(rows);
   }
 
   private async safely(what: string, work: () => Promise<unknown>) {

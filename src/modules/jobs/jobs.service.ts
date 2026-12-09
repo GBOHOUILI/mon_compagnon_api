@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
 import type { Env } from '../../core/config/env.js';
 import { BillingScheduler } from '../billing/billing.scheduler.js';
+import { MailOutbox } from '../notifications/email/mail-outbox.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PayoutsService } from '../payouts/payouts.service.js';
 import { RewardsService } from '../referrals/rewards.service.js';
@@ -16,6 +17,7 @@ const BILLING_TICK = 'billing-tick';
 const PAYOUTS_WEEKLY = 'payouts-weekly';
 const REWARDS_TICK = 'rewards-tick';
 const NOTIFICATIONS_PURGE = 'notifications-purge';
+const MAIL_OUTBOX = 'mail-outbox';
 
 /** Scheduled work on pg-boss: the queue lives in Postgres, no Redis. */
 @Injectable()
@@ -29,6 +31,7 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     private readonly payouts: PayoutsService,
     private readonly rewards: RewardsService,
     private readonly notifications: NotificationsService,
+    private readonly outbox: MailOutbox,
   ) {}
 
   async onModuleInit() {
@@ -54,6 +57,11 @@ export class JobsService implements OnModuleInit, OnApplicationShutdown {
     await this.boss.schedule(NOTIFICATIONS_PURGE, '0 2 * * *');
     await this.boss.work(NOTIFICATIONS_PURGE, async () => {
       await this.notifications.purge(new Date());
+    });
+    await this.boss.createQueue(MAIL_OUTBOX);
+    await this.boss.schedule(MAIL_OUTBOX, '* * * * *');
+    await this.boss.work(MAIL_OUTBOX, async () => {
+      await this.outbox.deliver(new Date());
     });
   }
 

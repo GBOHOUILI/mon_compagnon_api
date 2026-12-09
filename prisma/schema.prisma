@@ -40,42 +40,46 @@ enum UserStatus {
 }
 
 model User {
-  id               String            @id @default(uuid()) @db.Uuid
-  email            String?           @unique
-  phone            String            @unique
-  phoneVerifiedAt  DateTime?         @map("phone_verified_at")
-  countryCode      String?           @map("country_code")
-  firstName        String            @map("first_name")
-  lastName         String            @map("last_name")
-  role             Role
-  status           UserStatus        @default(ACTIVE)
-  passwordHash     String?           @map("password_hash")
-  totpSecretEnc    Bytes?            @map("totp_secret_enc")
-  totpEnabledAt    DateTime?         @map("totp_enabled_at")
-  totpLastStep     Int?              @map("totp_last_step")
+  id                 String              @id @default(uuid()) @db.Uuid
+  email              String?             @unique
+  emailVerifiedAt    DateTime?           @map("email_verified_at")
+  // E-mail categories the user turned off; alerts cannot be.
+  mutedEmail         EmailCategory[]     @default([]) @map("muted_email")
+  phone              String              @unique
+  phoneVerifiedAt    DateTime?           @map("phone_verified_at")
+  countryCode        String?             @map("country_code")
+  firstName          String              @map("first_name")
+  lastName           String              @map("last_name")
+  role               Role
+  status             UserStatus          @default(ACTIVE)
+  passwordHash       String?             @map("password_hash")
+  totpSecretEnc      Bytes?              @map("totp_secret_enc")
+  totpEnabledAt      DateTime?           @map("totp_enabled_at")
+  totpLastStep       Int?                @map("totp_last_step")
   // Consecutive wrong TOTP codes; 5 lock the account for 15 minutes.
-  totpFailedCount  Int               @default(0) @map("totp_failed_count")
-  totpLockedUntil  DateTime?         @map("totp_locked_until")
+  totpFailedCount    Int                 @default(0) @map("totp_failed_count")
+  totpLockedUntil    DateTime?           @map("totp_locked_until")
   // Encrypted profile photo in the file storage; null shows the initials.
-  photoKey         String?           @map("photo_key")
-  photoUpdatedAt   DateTime?         @map("photo_updated_at")
-  deletedAt        DateTime?         @map("deleted_at")
-  createdAt        DateTime          @default(now()) @map("created_at")
-  updatedAt        DateTime          @updatedAt @map("updated_at")
-  refreshTokens    RefreshToken[]
-  adminGrants      AdminGrant[]
-  seniorProfile    SeniorProfile?
-  messages         Message[]
-  visitReviews     VisitReview[]
-  notifications    Notification[]
-  circleMembers    CircleMember[]
-  companionProfile CompanionProfile?
-  referralCode     ReferralCode?
-  sponsoredBy      Referral?         @relation("referred")
-  referrals        Referral[]        @relation("referrer")
-  payments         Payment[]
-  payouts          Payout[]
-  payoutAccount    PayoutAccount?
+  photoKey           String?             @map("photo_key")
+  photoUpdatedAt     DateTime?           @map("photo_updated_at")
+  deletedAt          DateTime?           @map("deleted_at")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  refreshTokens      RefreshToken[]
+  adminGrants        AdminGrant[]
+  seniorProfile      SeniorProfile?
+  messages           Message[]
+  visitReviews       VisitReview[]
+  notifications      Notification[]
+  emailVerifications EmailVerification[]
+  circleMembers      CircleMember[]
+  companionProfile   CompanionProfile?
+  referralCode       ReferralCode?
+  sponsoredBy        Referral?           @relation("referred")
+  referrals          Referral[]          @relation("referrer")
+  payments           Payment[]
+  payouts            Payout[]
+  payoutAccount      PayoutAccount?
 
   @@map("users")
   @@schema("identity")
@@ -1034,20 +1038,59 @@ enum NotificationKind {
 /// One line per recipient and event, written when the event happens. The bell
 /// reads it now; the e-mail lot will send from these same lines later.
 model Notification {
-  id        String           @id @default(uuid()) @db.Uuid
-  userId    String           @map("user_id") @db.Uuid
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind      NotificationKind
+  id            String           @id @default(uuid()) @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind          NotificationKind
   // Who, when and a link: never a health detail.
-  title     String
-  link      String
+  title         String
+  link          String
   // The senior concerned, to group a thread's messages into one line.
-  seniorId  String?          @map("senior_id") @db.Uuid
-  readAt    DateTime?        @map("read_at")
-  createdAt DateTime         @default(now()) @map("created_at")
+  seniorId      String?          @map("senior_id") @db.Uuid
+  readAt        DateTime?        @map("read_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  // E-mail copy: null when the line has none (no verified address, muted…).
+  emailStatus   EmailStatus?     @map("email_status")
+  emailDueAt    DateTime?        @map("email_due_at")
+  emailAttempts Int              @default(0) @map("email_attempts")
+  emailSentAt   DateTime?        @map("email_sent_at")
 
   @@index([userId, createdAt])
   @@index([createdAt])
+  @@index([emailStatus, emailDueAt])
   @@map("notifications")
   @@schema("ops")
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+
+  @@schema("ops")
+}
+
+enum EmailCategory {
+  MESSAGES
+  REPORTS
+  VISITS
+
+  @@schema("identity")
+}
+
+/// One-use link proving the user reads this address; only the hash is kept.
+model EmailVerification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email     String
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("email_verifications")
+  @@schema("identity")
 }

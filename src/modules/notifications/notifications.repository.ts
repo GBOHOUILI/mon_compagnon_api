@@ -9,6 +9,8 @@ export type NewNotification = {
   title: string;
   link: string;
   seniorId?: string;
+  emailStatus?: 'PENDING';
+  emailDueAt?: Date;
 };
 
 const PERSON = { select: { id: true, role: true, firstName: true } } as const;
