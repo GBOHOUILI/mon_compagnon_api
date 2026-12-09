@@ -1,3 +1,4 @@
+import { average, MIN_REVIEWS_SHOWN } from '../reviews/review.rules.js';
 import {
   BadRequestException,
   Injectable,
@@ -100,6 +101,11 @@ export class CompanionsService {
 
   async findVerified(filter: { city?: string }): Promise<PublicCompanionDto[]> {
     const rows = await this.companions.findVerified(filter.city);
+    const { reviews, done } = await this.companions.reviewStats(
+      rows.map((c) => c.id),
+    );
+    const ratingsOf = (id: string) =>
+      reviews.filter((r) => r.visit.companionId === id).map((r) => r.rating);
     return rows.map((c) => ({
       id: c.id,
       firstName: c.user.firstName,
@@ -109,6 +115,13 @@ export class CompanionsService {
       languages: c.languages,
       bio: c.bio,
       photoUrl: userPhotoUrl(c.user),
+      // A single review would make or break a newcomer: shown from a few.
+      rating:
+        ratingsOf(c.id).length >= MIN_REVIEWS_SHOWN
+          ? average(ratingsOf(c.id))
+          : null,
+      reviewCount: ratingsOf(c.id).length,
+      visitsDone: done.find((d) => d.companionId === c.id)?._count._all ?? 0,
     }));
   }
 

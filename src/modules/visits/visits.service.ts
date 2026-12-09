@@ -1,3 +1,4 @@
+import { reviewOpenUntil } from '../reviews/review.rules.js';
 import { userPhotoUrl } from '../../core/common/photo-url.js';
 import {
   BadRequestException,
@@ -45,6 +46,7 @@ export function familyView(v: VisitWithCompanion) {
     checkOutAt: visit.checkOutAt,
     cancelReason: visit.cancelReason,
     lateCancelFeeXof: visit.lateCancelFeeXof,
+    reviewOpenUntil: reviewOpenUntil(visit),
     companion: {
       id: companion.id,
       firstName: companion.user.firstName,
