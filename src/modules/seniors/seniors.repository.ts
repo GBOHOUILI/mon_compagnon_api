@@ -59,7 +59,16 @@ export class SeniorsRepository {
     id: string,
     data: Prisma.SeniorProfileUncheckedUpdateInput,
   ): Promise<SeniorProfile> {
-    return this.prisma.seniorProfile.update({ where: { id }, data });
+    return this.prisma.$transaction(async (tx) => {
+      const senior = await tx.seniorProfile.update({ where: { id }, data });
+      // The senior's account carries the same name as their record.
+      if (senior.userId && (data.firstName || data.lastName))
+        await tx.user.update({
+          where: { id: senior.userId },
+          data: { firstName: senior.firstName, lastName: senior.lastName },
+        });
+      return senior;
+    });
   }
 
   membership(seniorId: string, userId: string): Promise<Membership | null> {

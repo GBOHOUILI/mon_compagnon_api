@@ -21,6 +21,7 @@ import {
 } from '../messages/messages.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
 import { UserResponseDto } from '../users/dto/user-response.dto.js';
+import { UsersService } from '../users/users.service.js';
 import type { PhotoUrlDto, UpdateMeDto } from './dto/update-me.dto.js';
 import { ProfileRepository } from './profile.repository.js';
 
@@ -37,11 +38,11 @@ export class ProfileService {
     private readonly messages: MessagesService,
     private readonly grants: AdminGrantsService,
     private readonly audit: AuditService,
+    private readonly users: UsersService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
   ) {}
 
   async rename(user: AuthUser, dto: UpdateMeDto): Promise<UserResponseDto> {
-    this.notSenior(user);
     const me = await this.profiles.user(user.id);
     if (!me) throw new NotFoundException('User not found');
     const status = me.companionProfile?.verificationStatus;
@@ -60,7 +61,7 @@ export class ProfileService {
         ),
       },
     });
-    return UserResponseDto.from(updated);
+    return UserResponseDto.from(updated, await this.users.photoUrlOf(updated));
   }
 
   async setUserPhoto(
@@ -163,8 +164,8 @@ export class ProfileService {
   }
 
   private notSenior(user: AuthUser) {
-    // The family keeps the senior's record; the senior has the senior photo.
+    // A senior's face is the photo on their senior record, set there.
     if (user.role === 'SENIOR')
-      throw new ForbiddenException('The family keeps the senior record');
+      throw new ForbiddenException('Use the senior photo');
   }
 }

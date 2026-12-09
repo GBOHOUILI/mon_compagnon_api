@@ -77,20 +77,26 @@ describe('medications (e2e)', () => {
     ]);
   });
 
-  it('the senior reads but cannot write', async () => {
+  it('a senior with an account manages their own medications', async () => {
     const { holder, base, add } = await circle();
     const own = await add('SENIOR', 'SENIOR');
-    const { body: med } = await holder.agent
+    await holder.agent.post(base).send(amlodipine).expect(201);
+    const { body: med } = await own.agent
       .post(base)
       .send(amlodipine)
       .expect(201);
-    expect((await own.agent.get(base).expect(200)).body).toHaveLength(1);
-    await own.agent.post(base).send(amlodipine).expect(403);
     await own.agent
       .patch(`${base}/${med.id}`)
       .send({ times: ['09:00'] })
-      .expect(403);
-    await own.agent.delete(`${base}/${med.id}`).expect(403);
+      .expect(200);
+    await own.agent.delete(`${base}/${med.id}`).expect(204);
+    const { body } = await holder.agent.get(base).expect(200);
+    expect(
+      body.map(
+        (m: { id: string; active: boolean }) => m.id === med.id && m.active,
+      ),
+    ).toEqual([false, false]);
+    expect(body.filter((m: { active: boolean }) => m.active)).toHaveLength(1);
   });
 
   it('every read is audited', async () => {
