@@ -26,9 +26,12 @@ export class CircleAccess {
   ): Promise<Membership> {
     const membership = await this.seniors.membership(seniorId, userId);
     if (!membership) throw new NotFoundException('Senior not found');
-    if (opts.holder && membership.role !== 'HOLDER')
+    if (opts.holder && !membership.holder)
       throw new ForbiddenException('Only the holder can do this');
-    if (opts.roles && !opts.roles.includes(membership.role))
+    // A senior who signed up alone holds their circle: what is open to the
+    // holder is open to them, whatever their role in it.
+    const asHolder = membership.holder && opts.roles?.includes('HOLDER');
+    if (opts.roles && !asHolder && !opts.roles.includes(membership.role))
       throw new ForbiddenException('Not allowed for your role in this circle');
     return membership;
   }

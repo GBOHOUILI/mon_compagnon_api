@@ -35,6 +35,19 @@ describe('shares', () => {
     expect(result.get('b')).toBe(0);
   });
 
+  it('counts the senior who holds the circle as a payer', () => {
+    const result = shares(
+      'EQUAL',
+      20000,
+      [m('s', 'SENIOR'), m('b', 'MEMBER')],
+      's',
+    );
+    expect([...result.entries()]).toEqual([
+      ['s', 10000],
+      ['b', 10000],
+    ]);
+  });
+
   it('gives no share in free mode', () => {
     expect(shares('FREE', 22000, [m('a', 'HOLDER')]).size).toBe(0);
   });

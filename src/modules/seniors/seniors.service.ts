@@ -1,5 +1,6 @@
 import { seniorPhotoUrl } from '../../core/common/photo-url.js';
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import type {
   SeniorProfile,
 } from '../../generated/prisma/client.js';
 import { CircleAccess } from './circle-access.service.js';
+import type { CreateOwnSeniorDto } from './dto/create-own-senior.dto.js';
 import type { CreateSeniorDto } from './dto/create-senior.dto.js';
 import type { SeniorResponseDto } from './dto/senior-response.dto.js';
 import type { UpdateSeniorDto } from './dto/update-senior.dto.js';
@@ -31,17 +33,33 @@ export class SeniorsService {
       this.toColumns(dto) as CreateColumns,
       holderId,
     );
-    return this.toResponse(senior, 'HOLDER');
+    return this.toResponse(senior, 'HOLDER', true);
+  }
+
+  /** A senior signing up alone holds the circle of their own record. */
+  async createOwn(
+    dto: CreateOwnSeniorDto,
+    userId: string,
+  ): Promise<SeniorResponseDto> {
+    if (await this.seniors.hasOwnRecord(userId))
+      throw new ConflictException('You already have a senior record');
+    const senior = await this.seniors.createOwn(
+      this.toColumns(dto) as Parameters<SeniorsRepository['createOwn']>[0],
+      userId,
+    );
+    return this.toResponse(senior, 'SENIOR', true);
   }
 
   async list(userId: string): Promise<SeniorResponseDto[]> {
     const rows = await this.seniors.listForUser(userId);
-    return rows.map(({ senior, role }) => this.toResponse(senior, role));
+    return rows.map(({ senior, role, holder }) =>
+      this.toResponse(senior, role, holder),
+    );
   }
 
   async get(id: string, userId: string): Promise<SeniorResponseDto> {
-    const { role } = await this.access.require(id, userId);
-    return this.toResponse(await this.load(id), role);
+    const { role, holder } = await this.access.require(id, userId);
+    return this.toResponse(await this.load(id), role, holder);
   }
 
   async update(
@@ -49,15 +67,15 @@ export class SeniorsService {
     dto: UpdateSeniorDto,
     userId: string,
   ): Promise<SeniorResponseDto> {
-    const { role } = await this.access.require(id, userId);
+    const { role, holder } = await this.access.require(id, userId);
     // The senior keeps their own record; relatives other than the holder read it.
-    if (role === 'MEMBER')
+    if (role === 'MEMBER' && !holder)
       throw new ForbiddenException('Only the holder can do this');
     // The cap limits what the senior spends from the family's money.
-    if (role === 'SENIOR' && dto.monthlySpendCapXof !== undefined)
+    if (!holder && dto.monthlySpendCapXof !== undefined)
       throw new ForbiddenException('Only the holder sets the spending cap');
     const senior = await this.seniors.update(id, this.toColumns(dto));
-    return this.toResponse(senior, role);
+    return this.toResponse(senior, role, holder);
   }
 
   private async load(id: string): Promise<SeniorProfile> {
@@ -79,7 +97,11 @@ export class SeniorsService {
     };
   }
 
-  private toResponse(s: SeniorProfile, myRole: CircleRole): SeniorResponseDto {
+  private toResponse(
+    s: SeniorProfile,
+    myRole: CircleRole,
+    iAmHolder: boolean,
+  ): SeniorResponseDto {
     const dec = (v: Uint8Array | null) => (v ? this.cipher.decrypt(v) : null);
     return {
       id: s.id,
@@ -99,6 +121,7 @@ export class SeniorsService {
       hasAccount: s.userId !== null,
       photoUrl: seniorPhotoUrl(s),
       myRole,
+      iAmHolder,
     };
   }
 }

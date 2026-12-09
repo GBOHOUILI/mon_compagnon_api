@@ -40,11 +40,32 @@ export class WellbeingRepository {
     });
   }
 
-  seniorNames(ids: string[]) {
-    return this.prisma.seniorProfile.findMany({
+  /** Who the team calls: relatives, or the emergency contact if there are none. */
+  async seniorNames(ids: string[]) {
+    const rows = await this.prisma.seniorProfile.findMany({
       where: { id: { in: ids } },
-      select: { id: true, firstName: true, lastName: true, city: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        city: true,
+        emergencyName: true,
+        emergencyPhone: true,
+        circle: {
+          select: {
+            members: {
+              where: { status: 'ACTIVE', role: { not: 'SENIOR' } },
+              select: { userId: true },
+              take: 1,
+            },
+          },
+        },
+      },
     });
+    return rows.map(({ circle, ...senior }) => ({
+      ...senior,
+      alone: !circle?.members.length,
+    }));
   }
 
   /** The alert the circle already has open, so a second tap adds nothing. */

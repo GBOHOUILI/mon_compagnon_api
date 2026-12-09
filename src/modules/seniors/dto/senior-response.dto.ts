@@ -19,5 +19,9 @@ export class SeniorResponseDto {
   @ApiProperty({ description: 'The senior has their own account' })
   hasAccount: boolean;
   @ApiProperty({ enum: CircleRole }) myRole: CircleRole;
+  @ApiProperty({
+    description: 'I hold the circle (a relative, or the senior on their own)',
+  })
+  iAmHolder: boolean;
   @ApiProperty({ nullable: true }) photoUrl: string | null;
 }

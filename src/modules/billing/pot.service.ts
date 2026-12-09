@@ -47,7 +47,12 @@ export class PotService {
       ? await this.billing.paidByPayer(circleId, cycle.createdAt)
       : new Map<string, number>();
     const expected = cycle
-      ? shares(circle.shareMode, cycle.amountDueXof, circle.members)
+      ? shares(
+          circle.shareMode,
+          cycle.amountDueXof,
+          circle.members,
+          circle.holderId,
+        )
       : new Map<string, number>();
     return {
       balanceXof,
@@ -82,10 +87,13 @@ export class PotService {
     amountXof: number,
     idempotencyKey: string,
   ) {
-    const { circleId, role } = await this.access.require(seniorId, userId, {
-      roles: ['HOLDER', 'MEMBER', 'SENIOR'],
-    });
-    if (role === 'SENIOR')
+    const { circleId, role, holder } = await this.access.require(
+      seniorId,
+      userId,
+      { roles: ['HOLDER', 'MEMBER', 'SENIOR'] },
+    );
+    // A senior who holds their own circle spends their own money.
+    if (role === 'SENIOR' && !holder)
       await this.checkSeniorCap(circleId, userId, amountXof);
     const payment = await this.payments.open({
       payerId: userId,
@@ -148,7 +156,7 @@ export class PotService {
       const text = `Mon Compagnon : ${circle.senior.firstName} a versé ${payment.amountXof} FCFA dans sa cagnotte.`;
       await Promise.all(
         circle.members
-          .filter((m) => m.role === 'HOLDER' || m.role === 'MEMBER')
+          .filter((m) => m.role !== 'SENIOR')
           .map((m) => this.sms.send(m.user.phone, text)),
       );
     } catch (e) {

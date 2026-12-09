@@ -91,6 +91,8 @@ export class InvitationsRepository {
         update: { role: inv.role, status: 'ACTIVE', joinedAt: now },
       });
       if (inv.role === 'SENIOR') {
+        if (await tx.seniorProfile.count({ where: { userId } }))
+          throw new SeniorAlreadyLinked();
         const linked = await tx.seniorProfile.updateMany({
           where: { id: inv.seniorId, userId: null },
           data: { userId },
