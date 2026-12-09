@@ -12,6 +12,7 @@ import {
   CompanionResponseDto,
   PublicCompanionDto,
 } from './dto/companion-response.dto.js';
+import { PublicProfileDto } from './dto/public-profile.dto.js';
 import { UpsertCompanionDto } from './dto/upsert-companion.dto.js';
 
 @ApiTags('companions')
@@ -39,6 +40,15 @@ export class CompanionsController {
     @CurrentUser() user: AuthUser,
   ): Promise<CompanionResponseDto> {
     return this.companions.upsert(user.id, dto);
+  }
+
+  @Roles(Role.COMPANION)
+  @Put('me/public')
+  setPublic(
+    @Body() dto: PublicProfileDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<CompanionResponseDto> {
+    return this.companions.setPublic(user.id, dto.visible);
   }
 
   @Roles(Role.COMPANION)

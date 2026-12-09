@@ -23,17 +23,69 @@ export class ReviewsRepository {
     });
   }
 
+  mine(visitId: string, authorId: string) {
+    return this.prisma.visitReview.findUnique({
+      where: { visitId_authorId: { visitId, authorId } },
+      select: { commentEnc: true, publishedAt: true },
+    });
+  }
+
   upsert(
     visitId: string,
     authorId: string,
     rating: number,
     commentEnc: Uint8Array<ArrayBuffer> | null,
+    publication: { consent: boolean; unpublish: boolean },
   ) {
+    const unpublish = publication.unpublish
+      ? { publishedAt: null, publishedBy: null }
+      : {};
     return this.prisma.visitReview.upsert({
       where: { visitId_authorId: { visitId, authorId } },
-      create: { visitId, authorId, rating, commentEnc },
-      update: { rating, commentEnc },
+      create: {
+        visitId,
+        authorId,
+        rating,
+        commentEnc,
+        publishConsent: publication.consent,
+      },
+      update: {
+        rating,
+        commentEnc,
+        publishConsent: publication.consent,
+        ...unpublish,
+      },
       include: AUTHOR,
+    });
+  }
+
+  /** The author takes back their agreement; false when they have no review. */
+  async withdrawConsent(visitId: string, authorId: string): Promise<boolean> {
+    const { count } = await this.prisma.visitReview.updateMany({
+      where: { visitId, authorId },
+      data: { publishConsent: false, publishedAt: null, publishedBy: null },
+    });
+    return count > 0;
+  }
+
+  /** False unless still agreed to, with a comment and not hidden. */
+  async publish(id: string, by: string, at: Date): Promise<boolean> {
+    const { count } = await this.prisma.visitReview.updateMany({
+      where: {
+        id,
+        hiddenAt: null,
+        publishConsent: true,
+        commentEnc: { not: null },
+      },
+      data: { publishedAt: at, publishedBy: by },
+    });
+    return count > 0;
+  }
+
+  unpublish(id: string) {
+    return this.prisma.visitReview.update({
+      where: { id },
+      data: { publishedAt: null, publishedBy: null },
     });
   }
 
@@ -66,9 +118,18 @@ export class ReviewsRepository {
     });
   }
 
-  forTeam(lowOnly: boolean) {
+  forTeam(filter: 'low' | 'publishable' | 'all') {
+    const where = {
+      low: { rating: { lte: LOW_RATING } },
+      publishable: {
+        publishConsent: true,
+        hiddenAt: null,
+        commentEnc: { not: null },
+      },
+      all: {},
+    }[filter];
     return this.prisma.visitReview.findMany({
-      where: lowOnly ? { rating: { lte: LOW_RATING } } : {},
+      where,
       include: {
         author: { select: { firstName: true, lastName: true, role: true } },
         visit: {
@@ -92,7 +153,12 @@ export class ReviewsRepository {
   find(id: string) {
     return this.prisma.visitReview.findUnique({
       where: { id },
-      select: { id: true, hiddenAt: true },
+      select: {
+        id: true,
+        hiddenAt: true,
+        publishConsent: true,
+        commentEnc: true,
+      },
     });
   }
 
@@ -100,7 +166,14 @@ export class ReviewsRepository {
   async hide(id: string, by: string, reason: string, at: Date) {
     const { count } = await this.prisma.visitReview.updateMany({
       where: { id, hiddenAt: null },
-      data: { hiddenAt: at, hiddenBy: by, hiddenReason: reason },
+      // A hidden review leaves the public site too.
+      data: {
+        hiddenAt: at,
+        hiddenBy: by,
+        hiddenReason: reason,
+        publishedAt: null,
+        publishedBy: null,
+      },
     });
     return count > 0;
   }

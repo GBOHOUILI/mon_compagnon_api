@@ -17,6 +17,8 @@ export class CompanionResponseDto {
   verificationStatus: VerificationStatus;
   @ApiProperty({ enum: DocumentType, isArray: true })
   missingDocuments: DocumentType[];
+  @ApiProperty({ description: 'Chose to appear on the public site' })
+  publicProfile: boolean;
 }
 
 /** What families see: no phone, no Mobile Money. */

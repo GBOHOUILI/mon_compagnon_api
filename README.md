@@ -267,6 +267,26 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   auditée), `POST /admin/reviews/:id/hide` avec un motif (audité, l'avis ne
   compte plus).
 
+## Site public (`public`)
+
+Routes sans connexion, en cache court ; rien d'inventé, rien sans accord.
+
+- `GET /public/companions` : au plus 8 accompagnants **vérifiés** qui ont
+  choisi d'apparaître (`PUT /companions/me/public` `{ visible }`, audité).
+  Prénom et initiale, ville, langues, présentation, photo
+  (`GET /public/companions/:id/photo`, servie seulement dans ce cas), note à
+  partir de 3 avis.
+- `GET /public/testimonials` : au plus 6 commentaires d'avis dont l'auteur a
+  accepté la citation (`publish: true` dans `PUT /visits/:id/review`) et que
+  l'équipe a publiés (`POST /admin/reviews/:id/publish|unpublish`, OPS,
+  audités ; `GET /admin/reviews?publishable=true`). Prénom, rôle et ville de
+  l'auteur. Modifier le commentaire, retirer son accord
+  (`DELETE /visits/:id/review/publication`, à tout moment) ou masquer l'avis
+  le retire du site.
+- `GET /public/stats` : visites réalisées (à partir de 20), accompagnants
+  vérifiés (à partir de 5) et villes couvertes (avec les visites) ; `null` ou
+  vide en dessous.
+
 ## Profil et photos
 
 - `PATCH /users/me` : prénom et nom (1 à 60 caractères), audité. Refusé à
