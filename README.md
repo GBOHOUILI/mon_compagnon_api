@@ -303,7 +303,32 @@ Un titre (qui, quand) et un lien vers la page de l'espace du destinataire :
   auteur de la demande, ou accompagnant), dossier d'accompagnant prêt à
   vérifier (équipe OPS et super admins).
 - Purge chaque nuit (pg-boss) au-delà de 90 jours.
-- Le lot e-mail enverra depuis ces mêmes lignes.
+
+### E-mails
+
+Les mêmes lignes portent leur copie e-mail (`email_status`), envoyée par une
+tâche pg-boss chaque minute (`MailOutbox`). Le contenu reste un titre et un
+lien : rien de privé ne sort de la plateforme.
+
+- Adresse : `PATCH /users/me/email` (enregistrée non vérifiée, lien valable
+  24 h, seule l'empreinte du jeton est gardée), `POST /users/me/email/resend`,
+  `POST /users/me/email/verify` `{ token }` (sans connexion). Les adresses de
+  l'équipe servent à la connexion : refusé (403).
+- Préférences : `GET|PUT /notifications/me/preferences` `{ muted }` parmi
+  `MESSAGES`, `REPORTS`, `VISITS`. Les alertes et l'urgence partent toujours.
+  Lien de désinscription signé en bas de chaque e-mail :
+  `POST /notifications/unsubscribe` `{ token }` (sans connexion).
+- Envoyé seulement à une adresse vérifiée. Un message attend
+  `messageEmailDelayMinutes` (15) et n'est pas envoyé si le fil a été lu
+  entre-temps ou si un e-mail du même fil est parti dans l'heure.
+- Quota `emailDailyQuota` (300, offre gratuite Brevo) par jour du Bénin :
+  les alertes passent d'abord, le reste attend le lendemain. 5 tentatives
+  espacées, puis `FAILED`.
+- Visite demandée (accompagnant) et dossier à vérifier (équipe) restent dans
+  la cloche. L'urgence part aussi tout de suite à `TEAM_ALERT_EMAIL`.
+- `MAIL_PROVIDER` : `console` (logs), `memory` (tests), `brevo`
+  (`MAIL_API_KEY`, `MAIL_FROM` sur un domaine dont SPF et DKIM sont
+  configurés dans Brevo). Production exige `brevo`.
 
 ## Profil et photos
 
