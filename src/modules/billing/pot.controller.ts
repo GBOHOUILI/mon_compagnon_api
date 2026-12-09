@@ -43,6 +43,12 @@ export class PotController {
     @Body() dto: ManualPaymentDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.pot.recordCash(id, dto.amountXof, dto.note, user.id);
+    return this.pot.recordCash(
+      id,
+      dto.amountXof,
+      dto.note,
+      dto.idempotencyKey,
+      user.id,
+    );
   }
 }

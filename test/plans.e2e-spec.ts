@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { adminAgent, createTestApp, resetDatabase, signUp } from './app.js';
@@ -92,7 +93,7 @@ describe('plans and subscriptions (e2e)', () => {
     const finance = await adminAgent(app, ['FINANCE']);
     await finance.agent
       .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
-      .send({ amountXof: 22000, note: 'Espèces' })
+      .send({ amountXof: 22000, note: 'Espèces', idempotencyKey: randomUUID() })
       .expect(201);
 
     const { body } = await member.agent.get(base).expect(200);
@@ -164,7 +165,7 @@ describe('plans and subscriptions (e2e)', () => {
     expect(body[0].senior.firstName).toBeTruthy();
     await finance.agent
       .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
-      .send({ amountXof: 22000, note: 'Espèces' })
+      .send({ amountXof: 22000, note: 'Espèces', idempotencyKey: randomUUID() })
       .expect(201);
     const { body: after } = await finance.agent
       .get('/api/v1/admin/subscriptions?status=PENDING')

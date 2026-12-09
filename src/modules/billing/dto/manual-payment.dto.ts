@@ -3,6 +3,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -20,4 +21,9 @@ export class ManualPaymentDto {
   @IsNotEmpty()
   @MaxLength(300)
   note: string;
+
+  /** One per entry form: sending it twice records the cash once. */
+  @ApiProperty()
+  @IsUUID()
+  idempotencyKey: string;
 }

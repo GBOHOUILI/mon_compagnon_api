@@ -16,12 +16,17 @@ export class FakeProvider implements PaymentProviderClient {
   }
 
   async verify(transactionId: string): Promise<Verification> {
-    const match = /^fake-(SUCCESS|FAILED|UNKNOWN)-(\d+)$/.exec(transactionId);
+    // fake-<STATUS>-<amount>[-<paymentId>]
+    const match =
+      /^fake-(SUCCESS|FAILED|UNKNOWN)-(\d+)(?:-([0-9a-f-]{36}))?$/i.exec(
+        transactionId,
+      );
     return {
       status: (match?.[1] as Verification['status'] | undefined) ?? 'FAILED',
       amountXof: match ? Number(match[2]) : 0,
       feesXof: 0,
       feePaidBy: 'customer',
+      partnerId: match?.[3],
     };
   }
 }

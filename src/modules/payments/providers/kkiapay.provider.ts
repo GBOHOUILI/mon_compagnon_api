@@ -20,6 +20,9 @@ type StatusReply = {
   amount?: number;
   fees?: number;
   feeSupportedBy?: string;
+  // Sent to the widget as `partnerId`; to confirm in the sandbox that the
+  // status reply carries it back.
+  partnerId?: string;
 };
 
 /**
@@ -82,6 +85,10 @@ export class KkiapayProvider implements PaymentProviderClient {
       amountXof: Number(body.amount ?? 0),
       feesXof: Number(body.fees ?? 0),
       feePaidBy: body.feeSupportedBy === 'merchant' ? 'merchant' : 'customer',
+      partnerId:
+        typeof body.partnerId === 'string' && body.partnerId
+          ? body.partnerId
+          : undefined,
     };
   }
 }
