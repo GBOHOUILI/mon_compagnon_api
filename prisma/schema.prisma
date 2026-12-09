@@ -67,6 +67,7 @@ model User {
   seniorProfile    SeniorProfile?
   messages         Message[]
   visitReviews     VisitReview[]
+  notifications    Notification[]
   circleMembers    CircleMember[]
   companionProfile CompanionProfile?
   referralCode     ReferralCode?
@@ -1012,4 +1013,41 @@ model MessageRead {
   @@id([seniorId, userId])
   @@map("message_reads")
   @@schema("care")
+}
+
+// ---------- notifications ----------
+
+enum NotificationKind {
+  MESSAGE
+  WELLBEING_ALERT
+  URGENT
+  REPORT_READY
+  VISIT_REQUESTED
+  VISIT_ACCEPTED
+  VISIT_DECLINED
+  VISIT_CANCELLED
+  VERIFICATION_PENDING
+
+  @@schema("ops")
+}
+
+/// One line per recipient and event, written when the event happens. The bell
+/// reads it now; the e-mail lot will send from these same lines later.
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      NotificationKind
+  // Who, when and a link: never a health detail.
+  title     String
+  link      String
+  // The senior concerned, to group a thread's messages into one line.
+  seniorId  String?          @map("senior_id") @db.Uuid
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("notifications")
+  @@schema("ops")
 }

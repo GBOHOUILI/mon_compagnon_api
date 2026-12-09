@@ -23,12 +23,15 @@ export interface UploadedFile {
   size: number;
 }
 
+import { NotificationsService } from '../notifications/notifications.service.js';
+
 @Injectable()
 export class DocumentsService {
   constructor(
     private readonly documents: DocumentsRepository,
     private readonly companions: CompanionsRepository,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async upload(
@@ -46,9 +49,9 @@ export class DocumentsService {
     const previous = await this.documents.findOfType(profile.id, type);
     const storageKey = `verification/${profile.id}/${randomUUID()}`;
     await this.storage.put(storageKey, file.buffer);
-    let doc: VerificationDocument;
+    let result: { doc: VerificationDocument; submitted: boolean };
     try {
-      doc = await this.documents.replace(
+      result = await this.documents.replace(
         {
           companionId: profile.id,
           type,
@@ -63,7 +66,8 @@ export class DocumentsService {
       throw e;
     }
     if (previous) await this.storage.delete(previous.storageKey);
-    return toResponse(doc);
+    if (result.submitted) await this.notifications.fileSubmitted(profile.id);
+    return toResponse(result.doc);
   }
 
   async list(userId: string): Promise<DocumentResponseDto[]> {

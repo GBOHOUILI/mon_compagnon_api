@@ -57,6 +57,8 @@ export function familyView(v: VisitWithCompanion) {
   };
 }
 
+import { NotificationsService } from '../notifications/notifications.service.js';
+
 @Injectable()
 export class VisitsService {
   constructor(
@@ -70,6 +72,7 @@ export class VisitsService {
     private readonly audit: AuditService,
     private readonly cipher: FieldCipher,
     private readonly photos: PhotosService,
+    private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly now: Clock,
     scheduler: BillingScheduler,
   ) {
@@ -120,7 +123,7 @@ export class VisitsService {
       throw new ConflictException('Outside companion availability');
 
     const platformFee = await this.settings.get('extraVisitPlatformFeeXof');
-    return this.visits.book({
+    const visit = await this.visits.book({
       seniorId,
       circleId,
       companionId: companion.id,
@@ -137,17 +140,21 @@ export class VisitsService {
       extraPriceXof: sub.plan.companionFeeXof + platformFee,
       now,
     });
+    await this.notifications.visitRequested(visit.id);
+    return visit;
   }
 
   async cancel(visitId: string, user: AuthUser, reason: string) {
     if (user.role === 'COMPANION') {
       await this.missions.own(visitId, user.id);
-      return this.cancelled(
+      const visit = this.cancelled(
         await this.missionsRepo.cancel(visitId, ['PLANNED', 'CONFIRMED'], {
           cancelledBy: user.id,
           cancelReason: reason,
         }),
       );
+      await this.notifications.visitCancelled(visitId, true);
+      return visit;
     }
     const visit = await this.visits.findById(visitId);
     if (!visit) throw new NotFoundException('Visit not found');
@@ -164,10 +171,13 @@ export class VisitsService {
       visit.status === 'CONFIRMED' &&
       visit.scheduledStart.getTime() - now.getTime() < lateHours * HOUR;
     const base = { cancelledBy: user.id, cancelReason: reason };
-    if (!late)
-      return this.cancelled(
+    if (!late) {
+      const cancelled = this.cancelled(
         await this.missionsRepo.cancel(visitId, ['PLANNED', 'CONFIRMED'], base),
       );
+      await this.notifications.visitCancelled(visitId, false);
+      return cancelled;
+    }
 
     const creditDays = await this.settings.get('visitCreditDays');
     const result = await this.visits.cancelLate(
@@ -192,7 +202,9 @@ export class VisitsService {
         entityId: visitId,
         metadata: { feeXof: result.lateCancelFeeXof },
       });
-    return this.cancelled(result);
+    const cancelled = this.cancelled(result);
+    await this.notifications.visitCancelled(visitId, false);
+    return cancelled;
   }
 
   async report(visitId: string, userId: string) {

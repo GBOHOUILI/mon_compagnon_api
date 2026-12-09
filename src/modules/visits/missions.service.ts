@@ -22,6 +22,8 @@ import { PhotosRepository } from './photos.repository.js';
 // The companion needs the address only for a visit they are going to.
 const ADDRESS_VISIBLE: VisitStatus[] = ['CONFIRMED', 'IN_PROGRESS'];
 
+import { NotificationsService } from '../notifications/notifications.service.js';
+
 @Injectable()
 export class MissionsService {
   constructor(
@@ -32,6 +34,7 @@ export class MissionsService {
     private readonly consents: ConsentsService,
     private readonly wellbeing: WellbeingRepository,
     private readonly photos: PhotosRepository,
+    private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -65,21 +68,25 @@ export class MissionsService {
 
   async accept(visitId: string, userId: string) {
     await this.own(visitId, userId);
-    return this.moved(
+    const visit = this.moved(
       await this.missions.transition(visitId, 'PLANNED', {
         status: 'CONFIRMED',
       }),
     );
+    await this.notifications.visitAnswered(visitId, true);
+    return visit;
   }
 
   async decline(visitId: string, userId: string, reason: string) {
     await this.own(visitId, userId);
-    return this.moved(
+    const visit = this.moved(
       await this.missions.cancel(visitId, ['PLANNED'], {
         cancelledBy: userId,
         cancelReason: reason,
       }),
     );
+    await this.notifications.visitAnswered(visitId, false);
+    return visit;
   }
 
   async checkIn(visitId: string, userId: string) {
@@ -129,7 +136,7 @@ export class MissionsService {
           await this.wellbeing.lastChecks(visit.seniorId, 2),
         )
       : [];
-    return this.moved(
+    const done = this.moved(
       await this.missions.complete({
         visitId,
         seniorId: visit.seniorId,
@@ -139,6 +146,8 @@ export class MissionsService {
         alerts,
       }),
     );
+    await this.notifications.visitDone(visitId, alerts.length > 0);
+    return done;
   }
 
   /** The caller's own visit; any other id is "not found". */

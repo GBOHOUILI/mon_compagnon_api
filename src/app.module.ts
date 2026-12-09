@@ -15,6 +15,7 @@ import { SeniorsModule } from './modules/seniors/seniors.module.js';
 import { ReviewsModule } from './modules/reviews/reviews.module.js';
 import { ProfileModule } from './modules/profile/profile.module.js';
 import { PublicModule } from './modules/public/public.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { SurveysModule } from './modules/surveys/surveys.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -65,6 +66,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     MessagesModule,
     ProfileModule,
     PublicModule,
+    NotificationsModule,
     ReviewsModule,
   ],
   // Registered before AuthModule's guard: throttling runs first.

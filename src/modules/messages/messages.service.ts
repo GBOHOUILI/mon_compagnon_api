@@ -1,11 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { COMPANION_WINDOW_MS } from './message.rules.js';
 import { MessagesRepository } from './messages.repository.js';
 
 const PAGE = 50;
-// A companion keeps the thread this long after their last visit with the senior.
-export const COMPANION_WINDOW_MS = 30 * 86_400_000;
+export { COMPANION_WINDOW_MS } from './message.rules.js';
 
 type Row = Awaited<ReturnType<MessagesRepository['page']>>[number];
 
@@ -15,6 +16,7 @@ export class MessagesService {
     private readonly messages: MessagesRepository,
     private readonly access: CircleAccess,
     private readonly cipher: FieldCipher,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async thread(seniorId: string, userId: string, before?: string) {
@@ -39,12 +41,14 @@ export class MessagesService {
     );
     // Writing in a thread means having read it up to there.
     await this.messages.markRead(seniorId, userId, row.createdAt);
+    await this.notifications.messagePosted(seniorId, userId);
     return this.view(row, userId);
   }
 
   async read(seniorId: string, userId: string): Promise<void> {
     await this.allowed(seniorId, userId);
     await this.messages.markRead(seniorId, userId, new Date());
+    await this.notifications.messagesRead(seniorId, userId);
   }
 
   async conversations(userId: string) {

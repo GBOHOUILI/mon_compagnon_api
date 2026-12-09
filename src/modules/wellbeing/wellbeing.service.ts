@@ -31,6 +31,8 @@ const alertView = (a: WellbeingAlert) => ({
   createdAt: a.createdAt,
 });
 
+import { NotificationsService } from '../notifications/notifications.service.js';
+
 @Injectable()
 export class WellbeingService {
   constructor(
@@ -39,6 +41,7 @@ export class WellbeingService {
     private readonly subscriptions: SubscriptionsService,
     private readonly cipher: FieldCipher,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async checks(seniorId: string, userId: string) {
@@ -97,6 +100,7 @@ export class WellbeingService {
       entity: 'senior',
       entityId: seniorId,
     });
+    await this.notifications.urgentRaised(seniorId, userId);
     return alertView(alert);
   }
 

@@ -34,7 +34,7 @@ export class DocumentsRepository {
   replace(
     data: Prisma.VerificationDocumentUncheckedCreateInput,
     previousId: string | null,
-  ): Promise<VerificationDocument> {
+  ): Promise<{ doc: VerificationDocument; submitted: boolean }> {
     return this.prisma.$transaction(async (tx) => {
       if (previousId)
         await tx.verificationDocument.delete({ where: { id: previousId } });
@@ -49,15 +49,17 @@ export class DocumentsRepository {
       const complete =
         new Set(docs.map((d) => d.type)).size === REQUIRED_DOCUMENTS.length &&
         docs.every((d) => d.status !== 'REJECTED');
-      if (complete)
-        await tx.companionProfile.updateMany({
-          where: {
-            id: data.companionId,
-            verificationStatus: { in: ['INCOMPLETE', 'REJECTED'] },
-          },
-          data: { verificationStatus: 'PENDING', rejectReason: null },
-        });
-      return doc;
+      const moved = !complete
+        ? { count: 0 }
+        : await tx.companionProfile.updateMany({
+            where: {
+              id: data.companionId,
+              verificationStatus: { in: ['INCOMPLETE', 'REJECTED'] },
+            },
+            data: { verificationStatus: 'PENDING', rejectReason: null },
+          });
+      // Submitted: the file just became complete and waits for the team.
+      return { doc, submitted: moved.count > 0 };
     });
   }
 }
