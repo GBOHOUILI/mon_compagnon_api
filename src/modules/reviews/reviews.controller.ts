@@ -48,6 +48,16 @@ export class ReviewsController {
   }
 
   @Roles(Role.FAMILY, Role.SENIOR)
+  @Delete('visits/:id/review/publication')
+  @HttpCode(204)
+  withdrawConsent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reviews.withdrawConsent(id, user.id);
+  }
+
+  @Roles(Role.FAMILY, Role.SENIOR)
   @Get('seniors/:id/reviews')
   forSenior(
     @Param('id', ParseUUIDPipe) id: string,
@@ -69,8 +79,39 @@ export class ReviewsController {
     required: false,
     description: 'true: 2 stars or less',
   })
-  team(@Query('low') low: string | undefined, @CurrentUser() user: AuthUser) {
-    return this.reviews.forTeam(low === 'true', user.id);
+  @ApiQuery({
+    name: 'publishable',
+    required: false,
+    description: 'true: agreed to be quoted, with a comment, not hidden',
+  })
+  team(
+    @Query('low') low: string | undefined,
+    @Query('publishable') publishable: string | undefined,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const filter =
+      publishable === 'true' ? 'publishable' : low === 'true' ? 'low' : 'all';
+    return this.reviews.forTeam(filter, user.id);
+  }
+
+  @RequirePermission(AdminPermission.OPS)
+  @Post('admin/reviews/:id/publish')
+  @HttpCode(200)
+  publish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reviews.publish(id, user.id);
+  }
+
+  @RequirePermission(AdminPermission.OPS)
+  @Post('admin/reviews/:id/unpublish')
+  @HttpCode(200)
+  unpublish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.reviews.unpublish(id, user.id);
   }
 
   @RequirePermission(AdminPermission.OPS)

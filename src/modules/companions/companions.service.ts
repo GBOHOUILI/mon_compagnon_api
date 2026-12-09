@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { userPhotoUrl } from '../../core/common/photo-url.js';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
+import { AuditService } from '../audit/audit.service.js';
 import type {
   AvailabilitySlot,
   DocumentType,
@@ -47,6 +48,7 @@ export class CompanionsService {
   constructor(
     private readonly companions: CompanionsRepository,
     private readonly cipher: FieldCipher,
+    private readonly audit: AuditService,
   ) {}
 
   async upsert(
@@ -62,6 +64,23 @@ export class CompanionsService {
       ...(momoNumber !== undefined && {
         momoNumberEnc: this.cipher.encrypt(momoNumber),
       }),
+    });
+    return this.toResponse(profile);
+  }
+
+  /** Their own choice, on record: the site shows their face and first name. */
+  async setPublic(
+    userId: string,
+    visible: boolean,
+  ): Promise<CompanionResponseDto> {
+    await this.require(userId);
+    const profile = await this.companions.setPublic(userId, visible);
+    await this.audit.record({
+      actorId: userId,
+      action: 'companion.public_profile',
+      entity: 'companion_profile',
+      entityId: profile.id,
+      metadata: { visible },
     });
     return this.toResponse(profile);
   }
@@ -154,6 +173,7 @@ export class CompanionsService {
       momoOperator: p.momoOperator,
       verificationStatus: p.verificationStatus,
       missingDocuments: REQUIRED_DOCUMENTS.filter((t) => !present.has(t)),
+      publicProfile: p.publicProfile,
     };
   }
 }

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -26,6 +27,14 @@ export class ReviewDto {
   @IsString()
   @MaxLength(500)
   comment?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Agrees to the comment being quoted on the public site (first name and city)',
+  })
+  @IsOptional()
+  @IsBoolean()
+  publish?: boolean;
 }
 
 export class HideReviewDto {

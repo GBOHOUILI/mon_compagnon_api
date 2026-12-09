@@ -12,3 +12,7 @@ export const userPhotoUrl = (u: WithPhoto) =>
 
 export const seniorPhotoUrl = (s: WithPhoto) =>
   url(`seniors/${s.id}`, s.photoUpdatedAt);
+
+/** A companion who chose to appear on the public site, by profile id. */
+export const publicCompanionPhotoUrl = (id: string, at: Date | null) =>
+  url(`public/companions/${id}`, at);

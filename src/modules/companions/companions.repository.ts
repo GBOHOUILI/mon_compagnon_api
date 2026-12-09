@@ -21,6 +21,14 @@ export class CompanionsRepository {
     });
   }
 
+  setPublic(userId: string, visible: boolean): Promise<CompanionWithDocs> {
+    return this.prisma.companionProfile.update({
+      where: { userId },
+      data: { publicProfile: visible },
+      include: withDocs,
+    });
+  }
+
   upsert(
     userId: string,
     data: Omit<Prisma.CompanionProfileUncheckedCreateInput, 'userId'>,

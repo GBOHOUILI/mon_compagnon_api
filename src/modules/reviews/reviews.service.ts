@@ -23,13 +23,64 @@ export class ReviewsService {
 
   async write(visitId: string, userId: string, dto: ReviewDto) {
     await this.openVisit(visitId, userId);
+    const before = await this.reviews.mine(visitId, userId);
+    const comment = dto.comment || null;
+    const consent = dto.publish ?? false;
+    // The team published these exact words: any change needs a new look.
+    const unpublish =
+      !consent || this.comment(before?.commentEnc ?? null) !== comment;
     const review = await this.reviews.upsert(
       visitId,
       userId,
       dto.rating,
-      dto.comment ? this.cipher.encrypt(dto.comment) : null,
+      comment ? this.cipher.encrypt(comment) : null,
+      { consent, unpublish },
     );
     return this.view(review, userId);
+  }
+
+  /** Allowed whenever: agreeing to be quoted must be as easy to take back. */
+  async withdrawConsent(visitId: string, userId: string): Promise<void> {
+    const visit = await this.reviews.visit(visitId);
+    if (!visit) throw new NotFoundException('Visit not found');
+    await this.access.require(visit.seniorId, userId);
+    if (!(await this.reviews.withdrawConsent(visitId, userId)))
+      throw new NotFoundException('Review not found');
+  }
+
+  async publish(id: string, actorId: string) {
+    const review = await this.reviews.find(id);
+    if (!review) throw new NotFoundException('Review not found');
+    if (review.hiddenAt) throw new ConflictException('Review is hidden');
+    const at = new Date();
+    if (
+      !review.publishConsent ||
+      !review.commentEnc ||
+      !(await this.reviews.publish(id, actorId, at))
+    )
+      throw new ConflictException('No consent to publish');
+    await this.audit.record({
+      actorId,
+      action: 'review.published',
+      entity: 'visit_review',
+      entityId: id,
+      metadata: {},
+    });
+    return { publishedAt: at };
+  }
+
+  async unpublish(id: string, actorId: string) {
+    if (!(await this.reviews.find(id)))
+      throw new NotFoundException('Review not found');
+    await this.reviews.unpublish(id);
+    await this.audit.record({
+      actorId,
+      action: 'review.unpublished',
+      entity: 'visit_review',
+      entityId: id,
+      metadata: {},
+    });
+    return { publishedAt: null };
   }
 
   async withdraw(visitId: string, userId: string): Promise<void> {
@@ -59,14 +110,14 @@ export class ReviewsService {
     };
   }
 
-  async forTeam(lowOnly: boolean, actorId: string) {
-    const rows = await this.reviews.forTeam(lowOnly);
+  async forTeam(filter: 'low' | 'publishable' | 'all', actorId: string) {
+    const rows = await this.reviews.forTeam(filter);
     // Comments may speak of a senior's health: every read is on record.
     await this.audit.record({
       actorId,
       action: 'admin.reviews.read',
       entity: 'visit_review',
-      metadata: { lowOnly, count: rows.length },
+      metadata: { filter, count: rows.length },
     });
     return rows.map((r) => ({
       id: r.id,
@@ -75,6 +126,8 @@ export class ReviewsService {
       createdAt: r.createdAt,
       hiddenAt: r.hiddenAt,
       hiddenReason: r.hiddenReason,
+      publishConsent: r.publishConsent,
+      publishedAt: r.publishedAt,
       visitDate: r.visit.scheduledStart,
       author: r.author,
       senior: r.visit.senior,
@@ -129,6 +182,7 @@ export class ReviewsService {
       mine: r.authorId === userId,
       author: { firstName: r.author.firstName, role: r.author.role },
       hidden: r.hiddenAt !== null,
+      publish: { consent: r.publishConsent, published: r.publishedAt !== null },
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     };

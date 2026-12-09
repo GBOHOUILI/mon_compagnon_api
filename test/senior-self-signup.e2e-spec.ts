@@ -155,9 +155,7 @@ describe('senior signing up alone (e2e)', () => {
       .expect(409);
     expect(res.body.message).toBe('The holder cannot leave the circle');
     await relative.agent.patch(url).send({ city: 'Abomey' }).expect(403);
-    await senior.agent
-      .delete(`${url}/members/${relative.id}`)
-      .expect(204);
+    await senior.agent.delete(`${url}/members/${relative.id}`).expect(204);
   });
 
   it('cannot join another family as their senior', async () => {
