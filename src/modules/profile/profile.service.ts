@@ -53,7 +53,12 @@ export class ProfileService {
       action: 'user.profile.updated',
       entity: 'user',
       entityId: user.id,
-      metadata: { fields: Object.keys(dto) },
+      // The validated DTO also carries the fields left out, as undefined.
+      metadata: {
+        fields: Object.keys(dto).filter(
+          (k) => dto[k as keyof UpdateMeDto] !== undefined,
+        ),
+      },
     });
     return UserResponseDto.from(updated);
   }

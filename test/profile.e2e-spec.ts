@@ -41,12 +41,19 @@ describe('profile and photos (e2e)', () => {
       expect(body).toMatchObject({ firstName: 'Nadège', lastName: 'Kpossou' });
       const { body: me } = await f.agent.get('/api/v1/auth/me').expect(200);
       expect(me.lastName).toBe('Kpossou');
+      await f.agent
+        .patch('/api/v1/users/me')
+        .send({ lastName: 'Agbo' })
+        .expect(200);
       const { prisma } = await bookingSetup(app);
-      expect(
-        await prisma.auditLog.count({
-          where: { actorId: f.id, action: 'user.profile.updated' },
-        }),
-      ).toBe(1);
+      const logs = await prisma.auditLog.findMany({
+        where: { actorId: f.id, action: 'user.profile.updated' },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(logs.map((l) => l.metadata)).toEqual([
+        { fields: ['firstName', 'lastName'] },
+        { fields: ['lastName'] },
+      ]);
     });
 
     it('refuses an empty name and unknown fields', async () => {
