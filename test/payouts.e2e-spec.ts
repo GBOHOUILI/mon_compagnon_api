@@ -2,8 +2,6 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
 import { FieldCipher } from '../src/core/crypto/field-cipher.js';
-import type { MemorySmsSender } from '../src/modules/auth/otp/sms.sender.js';
-import { SMS_SENDER } from '../src/modules/auth/otp/sms.sender.js';
 import { LedgerService } from '../src/modules/ledger/ledger.service.js';
 import { PayoutsService } from '../src/modules/payouts/payouts.service.js';
 import {
@@ -13,7 +11,7 @@ import {
   signUp,
   smsCode,
 } from './app.js';
-import { bookingSetup, visitInProgress } from './fixtures.js';
+import { bell, bookingSetup, visitInProgress } from './fixtures.js';
 
 const REPORT = 'Promenade au marché, bonne humeur, repas pris en entier.';
 const MOMO = '+2290197000001';
@@ -158,17 +156,23 @@ describe('payouts (e2e)', () => {
     await s.act(draft.id, 'approve').expect(200);
     await s.act(draft.id, 'sent', {}).expect(400);
     await earn(s);
-    const sms = app.get<MemorySmsSender>(SMS_SENDER);
-    sms.sent.length = 0;
     await s.act(draft.id, 'sent', { operatorRef: 'MTN-123' }).expect(200);
     expect(await s.owed()).toBe(2500);
     expect(await app.get(LedgerService).balance({ type: 'PSP_CLEARING' })).toBe(
       5000,
     );
-    expect(sms.sent).toEqual([
+    expect(
+      (await bell(app, 'PAYOUT_SENT')).map(({ to, title, link }) => ({
+        to,
+        title,
+        link,
+      })),
+    ).toEqual([
       {
         to: s.companion.phone,
-        text: 'Mon Compagnon : votre versement de 5000 FCFA a été envoyé sur votre Mobile Money. Référence : MTN-123.',
+        title:
+          'Votre versement de 5000 FCFA a été envoyé sur votre Mobile Money. Référence : MTN-123',
+        link: '/accompagnant/gains',
       },
     ]);
     const audit = await s.prisma.auditLog.findFirst({

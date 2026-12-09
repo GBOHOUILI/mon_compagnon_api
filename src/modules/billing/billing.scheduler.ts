@@ -1,7 +1,8 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import type { NotificationKind } from '../../generated/prisma/client.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { beninDate } from '../../core/common/benin-time.js';
@@ -41,7 +42,7 @@ export class BillingScheduler {
     private readonly ledger: LedgerService,
     private readonly settings: SettingsService,
     private readonly audit: AuditService,
-    @Inject(SMS_SENDER) private readonly sms: SmsSender,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Visits cancels the visits to come; registered by VisitsService. */
@@ -123,7 +124,7 @@ export class BillingScheduler {
     await this.after(cycleId, outcome);
   }
 
-  // Side effects once the decision is committed: an SMS never undoes it.
+  // Side effects once the decision is committed: a notice never undoes it.
   private async after(cycleId: string, outcome: Outcome) {
     if (outcome.kind === 'none') return;
     if (outcome.kind === 'paid') return this.billing.settled(cycleId);
@@ -142,24 +143,31 @@ export class BillingScheduler {
         circle.holderId,
       );
       const paid = await this.circles.paidByPayer(circle.id, full.createdAt);
-      const base = `Mon Compagnon : il manque ${outcome.missingXof} FCFA dans la cagnotte de ${name} pour le ${beninDate(full.dueAt)}.`;
+      const base = `Il manque ${outcome.missingXof} FCFA dans la cagnotte de ${name} pour le ${beninDate(full.dueAt)}`;
       for (const m of family) {
         if (circle.shareMode === 'FREE') {
-          await this.send(m.user.phone, base);
+          await this.tell([m.userId], 'POT_REMINDER', base, circle.senior.id);
           continue;
         }
         const owed = (expected.get(m.userId) ?? 0) - (paid.get(m.userId) ?? 0);
         if (owed > 0)
-          await this.send(m.user.phone, `${base} Votre part : ${owed} FCFA.`);
+          await this.tell(
+            [m.userId],
+            'POT_REMINDER',
+            `${base}. Votre part : ${owed} FCFA`,
+            circle.senior.id,
+          );
       }
       return;
     }
     if (outcome.kind === 'holder') {
       const holder = family.find((m) => m.userId === circle.holderId);
       if (holder)
-        await this.send(
-          holder.user.phone,
-          `Mon Compagnon : la cagnotte de ${name} n'a pas suffi. Il reste ${outcome.missingXof} FCFA à payer avant le ${beninDate(outcome.deadline)}, sinon les visites seront suspendues.`,
+        await this.tell(
+          [holder.userId],
+          'HOLDER_CALLED',
+          `La cagnotte de ${name} n'a pas suffi. Il reste ${outcome.missingXof} FCFA à payer avant le ${beninDate(outcome.deadline)}, sinon les visites seront suspendues`,
+          circle.senior.id,
         );
       await this.audit.record({
         actorId: null,
@@ -174,11 +182,12 @@ export class BillingScheduler {
       await listener(outcome.seniorId).catch((e: Error) =>
         this.logger.error(`suspension of ${outcome.seniorId}: ${e.message}`),
       );
-    for (const m of family)
-      await this.send(
-        m.user.phone,
-        `Mon Compagnon : la formule de ${name} est suspendue faute de paiement. L'argent versé reste dans la cagnotte.`,
-      );
+    await this.tell(
+      family.map((m) => m.userId),
+      'PLAN_SUSPENDED',
+      `La formule de ${name} est suspendue faute de paiement. L'argent versé reste dans la cagnotte`,
+      circle.senior.id,
+    );
     await this.audit.record({
       actorId: null,
       action: 'billing.suspended',
@@ -187,9 +196,12 @@ export class BillingScheduler {
     });
   }
 
-  private async send(to: string, text: string) {
-    await this.sms
-      .send(to, text)
-      .catch((e: Error) => this.logger.warn(`SMS ${to}: ${e.message}`));
+  private tell(
+    userIds: string[],
+    kind: NotificationKind,
+    title: string,
+    seniorId: string,
+  ) {
+    return this.notifications.tell(userIds, kind, title, seniorId);
   }
 }

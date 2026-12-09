@@ -2,6 +2,8 @@ import type { NotificationKind, Role } from '../../generated/prisma/client.js';
 
 type Space = 'FAMILY' | 'SENIOR' | 'COMPANION' | 'TEAM';
 
+const PAYMENTS = { FAMILY: '/proche/paiements', SENIOR: '/senior/paiements' };
+
 const PAGES: Record<NotificationKind, Partial<Record<Space, string>>> = {
   MESSAGE: {
     FAMILY: '/proche/messagerie',
@@ -20,6 +22,11 @@ const PAGES: Record<NotificationKind, Partial<Record<Space, string>>> = {
     COMPANION: '/accompagnant/missions',
   },
   VERIFICATION_PENDING: { TEAM: '/admin/verifications' },
+  POT_REMINDER: PAYMENTS,
+  HOLDER_CALLED: PAYMENTS,
+  PLAN_SUSPENDED: PAYMENTS,
+  SENIOR_CONTRIBUTED: PAYMENTS,
+  PAYOUT_SENT: { COMPANION: '/accompagnant/gains' },
 };
 
 const SPACE: Partial<Record<Role, Space>> = {

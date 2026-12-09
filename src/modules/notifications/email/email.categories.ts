@@ -17,6 +17,12 @@ export const CATEGORY: Record<
   VISIT_CANCELLED: 'VISITS',
   VISIT_REQUESTED: undefined,
   VERIFICATION_PENDING: undefined,
+  // Money: they replace the SMS, so they cannot be muted.
+  POT_REMINDER: null,
+  HOLDER_CALLED: null,
+  PLAN_SUSPENDED: null,
+  SENIOR_CONTRIBUTED: null,
+  PAYOUT_SENT: null,
 };
 
 export const ALERT_KINDS: NotificationKind[] = ['WELLBEING_ALERT', 'URGENT'];

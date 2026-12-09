@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import type { MemorySmsSender } from '../src/modules/auth/otp/sms.sender.js';
-import { SMS_SENDER } from '../src/modules/auth/otp/sms.sender.js';
 import { adminAgent, createTestApp, resetDatabase, signUp } from './app.js';
-import { familyCircle } from './fixtures.js';
+import { bell, familyCircle } from './fixtures.js';
 
 type Agent = Awaited<ReturnType<typeof signUp>>['agent'];
 
@@ -64,15 +62,12 @@ describe('family pot (e2e)', () => {
       where: { id: seniorId },
       data: { monthlySpendCapXof: 10000 },
     });
-    const sms = app.get<MemorySmsSender>(SMS_SENDER);
-    sms.sent.length = 0;
     await contribute(senior.agent, seniorId, 8000);
-    expect(sms.sent.map((m) => m.to).sort()).toEqual(
+    const told = await bell(app, 'SENIOR_CONTRIBUTED');
+    expect(told.map((m) => m.to).sort()).toEqual(
       [holder.phone, member.phone].sort(),
     );
-    expect(sms.sent[0].text).toBe(
-      'Mon Compagnon : Afiavi a versé 8000 FCFA dans sa cagnotte.',
-    );
+    expect(told[0].title).toBe('Afiavi a versé 8000 FCFA dans sa cagnotte');
     const before = await prisma.payment.count();
     await ask(3000).expect(409);
     // A payment opened but not yet confirmed counts too.

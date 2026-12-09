@@ -14,7 +14,7 @@ import type {
   Prisma,
 } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
-import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import type { LedgerLine } from '../ledger/ledger.types.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -50,7 +50,7 @@ export class PayoutsService {
     private readonly settings: SettingsService,
     private readonly cipher: FieldCipher,
     private readonly audit: AuditService,
-    @Inject(SMS_SENDER) private readonly sms: SmsSender,
+    private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {}
 
@@ -217,15 +217,12 @@ export class PayoutsService {
       entityId: id,
       metadata: { amountXof: payout.amountXof, operatorRef },
     });
-    try {
-      await this.sms.send(
-        payout.payee.phone,
-        `Mon Compagnon : votre versement de ${payout.amountXof} FCFA a été envoyé sur votre Mobile Money. Référence : ${operatorRef}.`,
-      );
-    } catch (e) {
-      // The transfer is done and recorded: a lost SMS must not undo it.
-      this.logger.warn(`payout SMS not sent: ${(e as Error).message}`);
-    }
+    // Never throws: the transfer is done and recorded whatever happens here.
+    await this.notifications.tell(
+      [payout.payeeId],
+      'PAYOUT_SENT',
+      `Votre versement de ${payout.amountXof} FCFA a été envoyé sur votre Mobile Money. Référence : ${operatorRef}`,
+    );
   }
 
   async failed(id: string, note: string, adminId: string): Promise<void> {

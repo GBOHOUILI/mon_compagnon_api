@@ -1,13 +1,13 @@
 import { vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import type { MemorySmsSender } from '../src/modules/auth/otp/sms.sender.js';
-import { SMS_SENDER } from '../src/modules/auth/otp/sms.sender.js';
 import { BillingScheduler } from '../src/modules/billing/billing.scheduler.js';
 import { LedgerService } from '../src/modules/ledger/ledger.service.js';
 import { PAYMENT_PROVIDER } from '../src/modules/payments/providers/payment.provider.js';
 import { createTestApp, resetDatabase, signUp } from './app.js';
 import {
+  bell,
+  clearBell,
   familyCircle,
   localSlot,
   seedPlans,
@@ -20,11 +20,9 @@ const DAY = 86_400_000;
 describe('billing scheduler (e2e)', () => {
   let app: INestApplication;
   let scheduler: BillingScheduler;
-  let sms: MemorySmsSender;
   beforeAll(async () => {
     app = await createTestApp();
     scheduler = app.get(BillingScheduler);
-    sms = app.get<MemorySmsSender>(SMS_SENDER);
   });
   beforeEach(() => resetDatabase(app));
   afterAll(() => app.close());
@@ -63,7 +61,7 @@ describe('billing scheduler (e2e)', () => {
     const status = async () =>
       (await c.prisma.subscription.findUniqueOrThrow({ where: { id: sub.id } }))
         .status;
-    sms.sent.length = 0;
+    await clearBell(app);
     return { ...c, member, sub, cycles, status };
   }
 
@@ -89,27 +87,29 @@ describe('billing scheduler (e2e)', () => {
     await scheduler.tick(now);
     const j7 = new Date(end.getTime() - 7 * DAY);
     await Promise.all([scheduler.tick(j7), scheduler.tick(j7)]);
-    expect(sms.sent.map((m) => m.to).sort()).toEqual(
+    const told = await bell(app, 'POT_REMINDER');
+    expect(told.map((m) => m.to).sort()).toEqual(
       [holder.phone, member.phone].sort(),
     );
-    expect(sms.sent[0].text).toMatch(
-      /^Mon Compagnon : il manque 22000 FCFA dans la cagnotte de Afiavi pour le \d{2}\/\d{2}\/\d{4}\. Votre part : 11000 FCFA\.$/,
+    expect(told[0].title).toMatch(
+      /^Il manque 22000 FCFA dans la cagnotte de Afiavi pour le \d{2}\/\d{2}\/\d{4}\. Votre part : 11000 FCFA$/,
     );
+    expect(told[0].link).toBe('/proche/paiements');
     await scheduler.tick(j7);
-    expect(sms.sent).toHaveLength(2);
+    expect(await bell(app, 'POT_REMINDER')).toHaveLength(2);
 
     await contribute(member.agent, seniorId, 11000);
-    sms.sent.length = 0;
+    await clearBell(app);
     await scheduler.tick(new Date(end.getTime() - 3 * DAY));
-    expect(sms.sent.map((m) => m.to)).toEqual([holder.phone]);
-    expect(sms.sent[0].text).toContain('il manque 11000 FCFA');
+    const later = await bell(app, 'POT_REMINDER');
+    expect(later.map((m) => m.to)).toEqual([holder.phone]);
+    expect(later[0].title).toContain('Il manque 11000 FCFA');
   });
 
   it('calls the holder when the pot is short, then the pot can still finish', async () => {
     const now = new Date();
     const c = await running(new Date(now.getTime() - 3_600_000));
     await contribute(c.holder.agent, c.seniorId, 10000);
-    sms.sent.length = 0;
     await scheduler.tick(now);
     expect(await c.status()).toBe('HOLDER_CALLED');
     const [cycle] = await c.cycles();
@@ -117,9 +117,10 @@ describe('billing scheduler (e2e)', () => {
     expect(cycle.holderDeadlineAt!.getTime() - cycle.dueAt.getTime()).toBe(
       5 * DAY,
     );
-    expect(sms.sent.map((m) => m.to)).toEqual([c.holder.phone]);
-    expect(sms.sent[0].text).toMatch(
-      /^Mon Compagnon : la cagnotte de Afiavi n'a pas suffi\. Il reste 12000 FCFA à payer avant le \d{2}\/\d{2}\/\d{4}, sinon les visites seront suspendues\.$/,
+    const called = await bell(app, 'HOLDER_CALLED');
+    expect(called.map((m) => m.to)).toEqual([c.holder.phone]);
+    expect(called[0].title).toMatch(
+      /^La cagnotte de Afiavi n'a pas suffi\. Il reste 12000 FCFA à payer avant le \d{2}\/\d{2}\/\d{4}, sinon les visites seront suspendues$/,
     );
     expect(
       await c.prisma.auditLog.count({
@@ -148,7 +149,6 @@ describe('billing scheduler (e2e)', () => {
       .post(`/api/v1/seniors/${c.seniorId}/visits`)
       .send({ companionId: companion.companionId, start: localSlot(2) })
       .expect(201);
-    sms.sent.length = 0;
     const late = new Date(now.getTime() + 6 * DAY);
     await Promise.all([scheduler.tick(late), scheduler.tick(late)]);
     expect(await c.status()).toBe('SUSPENDED');
@@ -159,11 +159,12 @@ describe('billing scheduler (e2e)', () => {
     expect(cancelled.status).toBe('CANCELLED');
     expect(cancelled.lateCancelFeeXof).toBeNull();
     expect(await app.get(LedgerService).potBalance(c.circleId)).toBe(10000);
-    expect(sms.sent.map((m) => m.to).sort()).toEqual(
+    const suspended = await bell(app, 'PLAN_SUSPENDED');
+    expect(suspended.map((m) => m.to).sort()).toEqual(
       [c.holder.phone, c.member.phone].sort(),
     );
-    expect(sms.sent[0].text).toBe(
-      "Mon Compagnon : la formule de Afiavi est suspendue faute de paiement. L'argent versé reste dans la cagnotte.",
+    expect(suspended[0].title).toBe(
+      "La formule de Afiavi est suspendue faute de paiement. L'argent versé reste dans la cagnotte",
     );
     expect(
       await c.prisma.auditLog.count({ where: { action: 'billing.suspended' } }),
@@ -177,13 +178,14 @@ describe('billing scheduler (e2e)', () => {
       .put(`/api/v1/seniors/${c.seniorId}/subscription`)
       .send({ planCode: 'STANDARD_2026' })
       .expect(200);
-    sms.sent.length = 0;
+    await clearBell(app);
     await scheduler.tick(new Date(Date.now() + 10 * DAY));
     const sub = await c.prisma.subscription.findUniqueOrThrow({
       where: { seniorId: c.seniorId },
     });
     expect(sub.status).toBe('PENDING');
-    expect(sms.sent).toHaveLength(0);
+    expect(await bell(app, 'POT_REMINDER')).toHaveLength(0);
+    expect(await bell(app, 'HOLDER_CALLED')).toHaveLength(0);
     const companion = await verifiedCompanion(app);
     await c.holder.agent
       .post(`/api/v1/seniors/${c.seniorId}/visits`)

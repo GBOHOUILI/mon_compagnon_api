@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
-import type { MemorySmsSender } from '../src/modules/auth/otp/sms.sender.js';
-import { SMS_SENDER } from '../src/modules/auth/otp/sms.sender.js';
 import { BillingScheduler } from '../src/modules/billing/billing.scheduler.js';
 import { BillingService } from '../src/modules/billing/billing.service.js';
 import { adminAgent, createTestApp, resetDatabase } from './app.js';
-import { familyCircle, seedPlans } from './fixtures.js';
+import { bell, familyCircle, seedPlans } from './fixtures.js';
 
 const DAY = 86_400_000;
 /** 02:00 and 10:00 in Bénin (UTC+1) on a given UTC day. */
@@ -16,11 +14,9 @@ const benin = (day: string, hour: number) =>
 describe('billing fixes (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  let sms: MemorySmsSender;
   beforeAll(async () => {
     app = await createTestApp();
     prisma = app.get(PrismaService);
-    sms = app.get<MemorySmsSender>(SMS_SENDER);
   });
   beforeEach(() => resetDatabase(app));
   afterAll(() => app.close());
@@ -115,13 +111,14 @@ describe('billing fixes (e2e)', () => {
     });
     const scheduler = app.get(BillingScheduler);
     await scheduler.tick(benin('2027-03-10', 10));
-    sms.sent.length = 0;
     // Seven days before, at night: nothing; the same morning: the reminder.
     await scheduler.tick(benin('2027-03-14', 2));
-    expect(sms.sent).toHaveLength(0);
+    expect(await bell(app, 'POT_REMINDER')).toHaveLength(0);
     await scheduler.tick(benin('2027-03-13', 23));
-    expect(sms.sent).toHaveLength(0);
+    expect(await bell(app, 'POT_REMINDER')).toHaveLength(0);
     await scheduler.tick(benin('2027-03-14', 9));
-    expect(sms.sent.map((m) => m.to)).toEqual([c.holder.phone]);
+    expect((await bell(app, 'POT_REMINDER')).map((m) => m.to)).toEqual([
+      c.holder.phone,
+    ]);
   });
 });

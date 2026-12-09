@@ -1,3 +1,4 @@
+import type { NotificationKind } from '../src/generated/prisma/client.js';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
 import type { CircleRole } from '../src/generated/prisma/client.js';
@@ -161,4 +162,28 @@ export async function visitInProgress(
     .post(`/api/v1/visits/${visit.id}/check-in`)
     .expect(200);
   return visit as { id: string };
+}
+
+/** The bell lines of one kind, oldest first, with the recipient's phone. */
+export async function bell(app: INestApplication, kind: NotificationKind) {
+  const prisma = app.get(PrismaService);
+  const rows = await prisma.notification.findMany({
+    where: { kind },
+    orderBy: { createdAt: 'asc' },
+  });
+  const users = await prisma.user.findMany({
+    where: { id: { in: rows.map((r) => r.userId) } },
+    select: { id: true, phone: true },
+  });
+  const phone = new Map(users.map((u) => [u.id, u.phone]));
+  return rows.map((r) => ({
+    to: phone.get(r.userId) ?? '',
+    title: r.title,
+    link: r.link,
+    emailed: r.emailStatus !== null,
+  }));
+}
+
+export async function clearBell(app: INestApplication) {
+  await app.get(PrismaService).notification.deleteMany();
 }
