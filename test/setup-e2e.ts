@@ -20,6 +20,7 @@ Object.assign(process.env, {
   DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   OTP_PEPPER: randomBytes(32).toString('hex'),
   SMS_PROVIDER: 'memory',
+  MAIL_PROVIDER: 'memory',
   STORAGE_PROVIDER: 'local',
   STORAGE_DIR: mkdtempSync(join(tmpdir(), 'mc-e2e-storage-')),
   PAYMENT_PROVIDER: 'fake',

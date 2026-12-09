@@ -9,6 +9,15 @@ export function beninMonthStart(now: Date): Date {
   );
 }
 
+/** First instant of the Bénin calendar day containing `now`. */
+export function beninDayStart(now: Date): Date {
+  const local = new Date(now.getTime() + OFFSET_MS);
+  return new Date(
+    Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) -
+      OFFSET_MS,
+  );
+}
+
 /** dd/mm/yyyy as read in Bénin. */
 export function beninDate(at: Date): string {
   const local = new Date(at.getTime() + OFFSET_MS);

@@ -63,4 +63,14 @@ export class UpdateSettingsDto implements Partial<Settings> {
   @IsInt()
   @Min(0)
   rewardAutoApproveMaxXof?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  emailDailyQuota?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  messageEmailDelayMinutes?: number;
 }

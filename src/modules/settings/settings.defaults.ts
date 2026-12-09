@@ -12,6 +12,9 @@ export const SETTING_DEFAULTS = {
   extraVisitPlatformFeeXof: 5000,
   payoutMinXof: 2000,
   rewardAutoApproveMaxXof: 0,
+  // The free Brevo plan sends 300 e-mails a day.
+  emailDailyQuota: 300,
+  messageEmailDelayMinutes: 15,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
