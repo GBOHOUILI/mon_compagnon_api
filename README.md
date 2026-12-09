@@ -287,6 +287,24 @@ Routes sans connexion, en cache court ; rien d'inventé, rien sans accord.
   vérifiés (à partir de 5) et villes couvertes (avec les visites) ; `null` ou
   vide en dessous.
 
+## Notifications dans l'application (`notifications`)
+
+Une ligne par destinataire et par événement dans `ops.notifications`, écrite
+quand l'action est faite (un échec est journalisé, jamais l'action annulée).
+Un titre (qui, quand) et un lien vers la page de l'espace du destinataire :
+**jamais de détail de santé**.
+
+- `GET /notifications/me` : les 30 plus récentes et le nombre de non lues.
+- `POST /notifications/me/read` `{ id? }` : une seule, ou toutes.
+- Événements : nouveau message (une ligne par fil tant qu'elle n'est pas lue ;
+  lire le fil la marque lue), alerte bien-être (proches qui voient le signal),
+  urgence signalée par le cercle, compte-rendu prêt, visite demandée
+  (accompagnant), acceptée, refusée ou annulée (l'autre partie : titulaire et
+  auteur de la demande, ou accompagnant), dossier d'accompagnant prêt à
+  vérifier (équipe OPS et super admins).
+- Purge chaque nuit (pg-boss) au-delà de 90 jours.
+- Le lot e-mail enverra depuis ces mêmes lignes.
+
 ## Profil et photos
 
 - `PATCH /users/me` : prénom et nom (1 à 60 caractères), audité. Refusé à
