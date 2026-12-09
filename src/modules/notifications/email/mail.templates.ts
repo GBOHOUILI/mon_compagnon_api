@@ -11,28 +11,27 @@ const escape = (s: string) =>
 type Body = {
   to: string;
   subject: string;
-  firstName: string;
+  firstName?: string;
   lines: string[];
-  action: { label: string; url: string };
+  action?: { label: string; url: string };
   footer?: { label: string; url: string };
 };
 
 /** Plain text and a sober HTML version of the same content. */
 function render(b: Body): Mail {
   const text = [
-    `Bonjour ${b.firstName},`,
+    b.firstName ? `Bonjour ${b.firstName},` : 'Bonjour,',
     '',
     ...b.lines,
-    '',
-    `${b.action.label} : ${b.action.url}`,
+    ...(b.action ? ['', `${b.action.label} : ${b.action.url}`] : []),
     ...(b.footer ? ['', '—', `${b.footer.label} : ${b.footer.url}`] : []),
   ].join('\n');
   const html = `<!doctype html><html lang="fr"><body style="margin:0;background:#faf6f1;font-family:Arial,sans-serif;color:#33465a">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">
 <p style="font-size:18px;font-weight:bold;color:#33465a;margin:0 0 24px">Mon Compagnon</p>
-<p>Bonjour ${escape(b.firstName)},</p>
+<p>${b.firstName ? `Bonjour ${escape(b.firstName)},` : 'Bonjour,'}</p>
 ${b.lines.map((l) => `<p>${escape(l)}</p>`).join('\n')}
-<p style="margin:28px 0"><a href="${escape(b.action.url)}" style="background:#33465a;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block">${escape(b.action.label)}</a></p>
+${b.action ? `<p style="margin:28px 0"><a href="${escape(b.action.url)}" style="background:#33465a;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block">${escape(b.action.label)}</a></p>` : ''}
 ${b.footer ? `<p style="font-size:12px;color:#8a96a3;margin-top:40px"><a href="${escape(b.footer.url)}" style="color:#8a96a3">${escape(b.footer.label)}</a></p>` : ''}
 </div></body></html>`;
   return { to: b.to, subject: b.subject, text, html };
@@ -82,5 +81,18 @@ export function teamUrgentMail(to: string, title: string, url: string): Mail {
     firstName: 'l’équipe',
     lines: [`${title}.`],
     action: { label: 'Voir les alertes', url },
+  });
+}
+
+/** Code in the subject: readable from the inbox list without opening. */
+export function loginCodeMail(to: string, code: string): Mail {
+  return render({
+    to,
+    subject: `${code} est votre code Mon Compagnon`,
+    lines: [
+      `Votre code de connexion est ${code}.`,
+      'Il expire dans 5 minutes. Ne le communiquez à personne.',
+      'Si vous n’avez rien demandé, ignorez simplement cet e-mail.',
+    ],
   });
 }

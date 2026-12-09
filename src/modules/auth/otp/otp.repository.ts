@@ -22,6 +22,7 @@ export class OtpRepository {
     createdAt: Date;
     channel: OtpChannel;
     providerMessageId: string | null;
+    sentTo?: string | null;
   }): Promise<OtpChallenge> {
     return this.prisma.otpChallenge.create({ data });
   }
@@ -48,6 +49,16 @@ export class OtpRepository {
       data: { attempts: { increment: 1 } },
     });
     return count === 1;
+  }
+
+  /** undefined: no account; null: an account without verified e-mail. */
+  async accountEmail(phone: string): Promise<string | null | undefined> {
+    const user = await this.prisma.user.findUnique({
+      where: { phone },
+      select: { email: true, emailVerifiedAt: true },
+    });
+    if (!user) return undefined;
+    return user.emailVerifiedAt ? user.email : null;
   }
 
   byMessageId(providerMessageId: string): Promise<OtpChallenge | null> {

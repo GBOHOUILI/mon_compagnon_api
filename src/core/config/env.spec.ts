@@ -165,7 +165,7 @@ describe('validateEnv', () => {
       expect(
         validateEnv({ ...valid, OTP_CHANNELS: 'whatsapp,sms' }).OTP_CHANNELS,
       ).toBe('whatsapp,sms');
-      for (const bad of ['email', 'sms,sms', '', 'whatsapp,'])
+      for (const bad of ['fax', 'sms,sms', '', 'whatsapp,'])
         expect(() => validateEnv({ ...valid, OTP_CHANNELS: bad })).toThrow(
           /OTP_CHANNELS/,
         );
@@ -173,6 +173,16 @@ describe('validateEnv', () => {
 
     it('starts in production with WhatsApp from Meta and no SMS', () => {
       expect(validateEnv({ ...prod, ...meta }).OTP_CHANNELS).toBe('whatsapp');
+    });
+
+    it('accepts e-mail codes, and e-mail alone in production', () => {
+      expect(
+        validateEnv({ ...valid, OTP_CHANNELS: 'whatsapp,email,sms' })
+          .OTP_CHANNELS,
+      ).toBe('whatsapp,email,sms');
+      expect(validateEnv({ ...prod, OTP_CHANNELS: 'email' }).OTP_CHANNELS).toBe(
+        'email',
+      );
     });
 
     it('refuses SMS codes in production while no SMS provider is wired', () => {

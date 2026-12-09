@@ -69,7 +69,7 @@ export class Env {
 
   /**
    * Login codes: channels tried in order. No real SMS provider is wired yet,
-   * so production sends by WhatsApp only.
+   * so production sends by WhatsApp and/or e-mail.
    */
   @ValidateBy({
     name: 'isOtpChannelList',
@@ -78,17 +78,17 @@ export class Env {
         if (typeof v !== 'string') return false;
         const list = v.split(',').map((c) => c.trim());
         if (
-          !list.every((c) => c === 'whatsapp' || c === 'sms') ||
+          !list.every((c) => ['whatsapp', 'email', 'sms'].includes(c)) ||
           new Set(list).size !== list.length
         )
           return false;
         return (
           (args?.object as Env | undefined)?.NODE_ENV !== 'production' ||
-          (list.includes('whatsapp') && !list.includes('sms'))
+          !list.includes('sms')
         );
       },
       defaultMessage: () =>
-        'must list whatsapp and/or sms once each, and whatsapp only in production',
+        'must list whatsapp, email or sms once each, and no sms in production',
     },
   })
   OTP_CHANNELS = 'sms';
@@ -115,12 +115,17 @@ export class Env {
   @ValidateBy({
     name: 'isUsableWhatsAppProvider',
     validator: {
-      validate: (v: unknown, args) =>
-        v === 'meta' ||
-        (['console', 'memory'].includes(v as string) &&
-          (args?.object as Env | undefined)?.NODE_ENV !== 'production'),
+      validate: (v: unknown, args) => {
+        const env = args?.object as Env | undefined;
+        return (
+          v === 'meta' ||
+          (['console', 'memory'].includes(v as string) &&
+            (env?.NODE_ENV !== 'production' ||
+              !otpChannels(env.OTP_CHANNELS).includes('whatsapp')))
+        );
+      },
       defaultMessage: () =>
-        'must be console, memory or meta, and meta in production',
+        'must be console, memory or meta, and meta when production sends by WhatsApp',
     },
   })
   WHATSAPP_PROVIDER: 'console' | 'memory' | 'meta' = 'console';

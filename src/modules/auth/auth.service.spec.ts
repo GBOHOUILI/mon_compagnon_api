@@ -43,7 +43,9 @@ async function setup(status: User['status'] = 'ACTIVE') {
     revokeFamilyOf: vi.fn(async () => undefined),
   };
   const verify = vi.mocked(argon2.verify);
-  const otp = { verify: vi.fn(async () => true) };
+  const otp = {
+    check: vi.fn(async () => ({ channel: 'SMS' as const, sentTo: null })),
+  };
   const service = new AuthService(
     users as unknown as UsersService,
     access as unknown as AccessTokenService,

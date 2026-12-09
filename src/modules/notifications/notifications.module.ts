@@ -50,6 +50,7 @@ import { NotificationsService } from './notifications.service.js';
         new UnsubscribeToken(config.get('OTP_PEPPER', { infer: true })),
     },
   ],
-  exports: [NotificationsService, MailOutbox],
+  // MAIL_SENDER: login codes go out at once, not through the outbox.
+  exports: [NotificationsService, MailOutbox, MAIL_SENDER],
 })
 export class NotificationsModule {}
