@@ -224,6 +224,17 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   retire ses métadonnées (GPS). L'API ne le fait pas : un envoi qui contourne
   le site garde les siennes.
 
+## Messagerie du cercle (`care`)
+
+- Un fil par senior, partagé par son cercle (famille et senior) et par
+  l'accompagnant qui a une visite acceptée avec lui, à venir ou terminée depuis
+  moins de 30 jours. Tout autre compte reçoit `404 Senior not found`.
+- `GET /conversations` (mes fils, dernier message, non-lus),
+  `GET /seniors/:id/messages?before=` (50 par page, dans l'ordre de lecture),
+  `POST /seniors/:id/messages` (2 000 caractères, chiffré en base, 30 par
+  minute), `POST /seniors/:id/messages/read`.
+- Pas de temps réel : le front relit le fil à intervalle régulier.
+
 ## Sondage public (`growth`)
 
 - `POST /survey-responses` : ouvert à tous, 5 envois par minute, refusé sans
