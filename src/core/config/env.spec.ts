@@ -125,4 +125,80 @@ describe('validateEnv', () => {
       validateEnv({ ...kkiapay, KKIAPAY_SANDBOX: 'false' }),
     ).not.toThrow(/KKIAPAY_SANDBOX/);
   });
+
+  describe('login codes', () => {
+    const prod = {
+      ...valid,
+      NODE_ENV: 'production',
+      STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'b',
+      S3_REGION: 'r',
+      S3_ACCESS_KEY_ID: 'k',
+      S3_SECRET_ACCESS_KEY: 's',
+      PAYMENT_PROVIDER: 'kkiapay',
+      KKIAPAY_PUBLIC_KEY: 'a',
+      KKIAPAY_PRIVATE_KEY: 'b',
+      KKIAPAY_SECRET_KEY: 'c',
+      KKIAPAY_WEBHOOK_SECRET: 'd',
+      KKIAPAY_SANDBOX: 'false',
+      MAIL_PROVIDER: 'brevo',
+      MAIL_API_KEY: 'k',
+      MAIL_FROM: 'a@b.bj',
+    };
+    const meta = {
+      OTP_CHANNELS: 'whatsapp',
+      WHATSAPP_PROVIDER: 'meta',
+      WHATSAPP_PHONE_NUMBER_ID: '123',
+      WHATSAPP_ACCESS_TOKEN: 'token',
+      WHATSAPP_APP_SECRET: 'secret',
+      WHATSAPP_VERIFY_TOKEN: 'verify',
+    };
+
+    it('sends by SMS by default, WhatsApp off', () => {
+      const env = validateEnv(valid);
+      expect(env.OTP_CHANNELS).toBe('sms');
+      expect(env.WHATSAPP_PROVIDER).toBe('console');
+      expect(env.WHATSAPP_TEMPLATE_LANG).toBe('fr');
+    });
+
+    it('accepts channels in order and refuses unknown or repeated ones', () => {
+      expect(
+        validateEnv({ ...valid, OTP_CHANNELS: 'whatsapp,sms' }).OTP_CHANNELS,
+      ).toBe('whatsapp,sms');
+      for (const bad of ['email', 'sms,sms', '', 'whatsapp,'])
+        expect(() => validateEnv({ ...valid, OTP_CHANNELS: bad })).toThrow(
+          /OTP_CHANNELS/,
+        );
+    });
+
+    it('starts in production with WhatsApp from Meta and no SMS', () => {
+      expect(validateEnv({ ...prod, ...meta }).OTP_CHANNELS).toBe('whatsapp');
+    });
+
+    it('refuses SMS codes in production while no SMS provider is wired', () => {
+      expect(() =>
+        validateEnv({ ...prod, ...meta, OTP_CHANNELS: 'whatsapp,sms' }),
+      ).toThrow(/OTP_CHANNELS/);
+    });
+
+    it('refuses a fake WhatsApp sender in production', () => {
+      expect(() =>
+        validateEnv({ ...prod, ...meta, WHATSAPP_PROVIDER: 'console' }),
+      ).toThrow(/WHATSAPP_PROVIDER/);
+    });
+
+    it('needs the Meta number, token and secrets with meta', () => {
+      for (const key of [
+        'WHATSAPP_PHONE_NUMBER_ID',
+        'WHATSAPP_ACCESS_TOKEN',
+        'WHATSAPP_APP_SECRET',
+        'WHATSAPP_VERIFY_TOKEN',
+      ]) {
+        const { [key as keyof typeof meta]: _omit, ...rest } = meta;
+        expect(() => validateEnv({ ...valid, ...rest })).toThrow(
+          new RegExp(key),
+        );
+      }
+    });
+  });
 });

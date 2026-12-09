@@ -1,7 +1,9 @@
 import type { OtpChallenge } from '../../../generated/prisma/client.js';
 import type { OtpRepository } from './otp.repository.js';
+import { SmsOtpChannel } from './otp.channels.js';
 import { OtpService } from './otp.service.js';
 import { MemorySmsSender } from './sms.sender.js';
+import { MemoryWhatsAppChannel } from './whatsapp.channel.js';
 
 const PHONE = '+2290197000000';
 const TEXT =
@@ -39,16 +41,27 @@ function fakeRepository() {
     consume: async (id, at) => {
       rows.find((r) => r.id === id)!.consumedAt = at;
     },
+    byMessageId: async (id) =>
+      rows.find((r) => r.providerMessageId === id) ?? null,
   } as OtpRepository;
   return { rows, repo };
 }
 
-function setup() {
+function setup(order: ('whatsapp' | 'sms')[] = ['sms']) {
   let now = new Date('2026-12-04T10:00:00Z').getTime();
   const { rows, repo } = fakeRepository();
   const sms = new MemorySmsSender();
-  const otp = new OtpService(repo, sms, 'p'.repeat(32), () => new Date(now));
-  return { rows, sms, otp, advance: (ms: number) => (now += ms) };
+  const whatsapp = new MemoryWhatsAppChannel();
+  const channels = order.map((c) =>
+    c === 'sms' ? new SmsOtpChannel(sms) : whatsapp,
+  );
+  const otp = new OtpService(
+    repo,
+    channels,
+    'p'.repeat(32),
+    () => new Date(now),
+  );
+  return { rows, sms, whatsapp, otp, advance: (ms: number) => (now += ms) };
 }
 
 describe('OtpService', () => {
@@ -124,5 +137,83 @@ describe('OtpService', () => {
     await otp.request(PHONE);
     expect(await otp.verify(PHONE, '12 34')).toBe(false);
     expect(rows[0].attempts).toBe(0);
+  });
+
+  describe('channels', () => {
+    it('sends by WhatsApp first and remembers the message', async () => {
+      const { otp, whatsapp, sms, rows } = setup(['whatsapp', 'sms']);
+      expect(await otp.request(PHONE)).toBe('WHATSAPP');
+      expect(sms.sent).toHaveLength(0);
+      expect(rows[0]).toMatchObject({
+        channel: 'WHATSAPP',
+        providerMessageId: whatsapp.sent[0].id,
+      });
+      expect(await otp.verify(PHONE, whatsapp.lastCodeFor(PHONE)!)).toBe(true);
+    });
+
+    it('falls back to SMS when WhatsApp refuses at once', async () => {
+      const { otp, whatsapp, sms, rows } = setup(['whatsapp', 'sms']);
+      whatsapp.failing = true;
+      expect(await otp.request(PHONE)).toBe('SMS');
+      expect(rows).toHaveLength(1);
+      expect(rows[0].channel).toBe('SMS');
+      expect(await otp.verify(PHONE, sms.lastCodeFor(PHONE)!)).toBe(true);
+    });
+
+    it('fails loudly when no channel could send, storing nothing', async () => {
+      const { otp, whatsapp, rows } = setup(['whatsapp']);
+      whatsapp.failing = true;
+      await expect(otp.request(PHONE)).rejects.toThrow('Code not sent');
+      expect(rows).toHaveLength(0);
+    });
+
+    it('sends by SMS when asked, and nothing when SMS is off', async () => {
+      const both = setup(['whatsapp', 'sms']);
+      expect(await both.otp.request(PHONE, 'SMS')).toBe('SMS');
+      expect(both.whatsapp.sent).toHaveLength(0);
+      const only = setup(['whatsapp']);
+      expect(await only.otp.request(PHONE, 'SMS')).toBeNull();
+      expect(only.whatsapp.sent).toHaveLength(0);
+    });
+
+    it('shares the hourly limit between channels', async () => {
+      const { otp, whatsapp, sms } = setup(['whatsapp', 'sms']);
+      await otp.request(PHONE);
+      await otp.request(PHONE, 'SMS');
+      await otp.request(PHONE);
+      expect(await otp.request(PHONE, 'SMS')).toBeNull();
+      expect(whatsapp.sent.length + sms.sent.length).toBe(3);
+    });
+
+    it('sends a new code by SMS when WhatsApp reports a failure later', async () => {
+      const { otp, whatsapp, sms } = setup(['whatsapp', 'sms']);
+      await otp.request(PHONE);
+      const lost = whatsapp.lastCodeFor(PHONE)!;
+      await otp.deliveryFailed(whatsapp.sent[0].id);
+      const fresh = sms.lastCodeFor(PHONE)!;
+      expect(fresh).toBeDefined();
+      if (lost !== fresh) expect(await otp.verify(PHONE, lost)).toBe(false);
+      expect(await otp.verify(PHONE, fresh)).toBe(true);
+    });
+
+    it('ignores a failure report for a used, expired or unknown code', async () => {
+      const { otp, whatsapp, sms, advance } = setup(['whatsapp', 'sms']);
+      await otp.request(PHONE);
+      await otp.verify(PHONE, whatsapp.lastCodeFor(PHONE)!);
+      await otp.deliveryFailed(whatsapp.sent[0].id);
+      await otp.deliveryFailed('wamid.unknown');
+      await otp.request(PHONE);
+      advance(5 * 60_000 + 1);
+      await otp.deliveryFailed(whatsapp.sent[1].id);
+      expect(sms.sent).toHaveLength(0);
+    });
+
+    it('does nothing on a failure report when SMS is off', async () => {
+      const { otp, whatsapp, rows } = setup(['whatsapp']);
+      await otp.request(PHONE);
+      await otp.deliveryFailed(whatsapp.sent[0].id);
+      expect(whatsapp.sent).toHaveLength(1);
+      expect(rows[0].consumedAt).toBeNull();
+    });
   });
 });

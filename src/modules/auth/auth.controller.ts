@@ -49,14 +49,21 @@ export class AuthController {
     private readonly accessTokens: AccessTokenService,
   ) {}
 
-  /** Same answer whether or not the phone has an account, and past the hourly limit. */
+  /**
+   * Same answer whether or not the phone has an account, and past the hourly
+   * limit; `channel` says where to look, `sms` whether SMS can be asked for.
+   */
   @Public()
   @Throttle(STRICT)
   @Post('otp/request')
   @HttpCode(202)
   async requestCode(@Body() dto: OtpRequestDto) {
-    await this.otp.request(dto.phone);
-    return { sent: true };
+    const channel = await this.otp.request(dto.phone, dto.channel);
+    return {
+      sent: true,
+      channel: channel ?? this.otp.firstChannel,
+      sms: this.otp.smsAvailable,
+    };
   }
 
   @Public()

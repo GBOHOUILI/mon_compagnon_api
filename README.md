@@ -11,7 +11,7 @@ Prérequis : Node 24, pnpm, Docker.
 pnpm install
 docker compose up -d          # PostgreSQL : dev sur 5442, tests sur 5443
 cp .env.example .env
-pnpm keys:generate            # clés JWT ES256, clé de chiffrement et poivre SMS, écrits dans .env
+pnpm keys:generate            # clés JWT ES256, clé de chiffrement et poivre des codes, écrits dans .env
 pnpm db:migrate               # applique les migrations
                               # (après la migration identity_v2 : `pnpm prisma migrate reset`
                               #  une fois, le téléphone devenant obligatoire)
@@ -83,10 +83,12 @@ Erreurs, toujours au même format :
 
 ## Authentification
 
-### Familles, seniors, accompagnants : téléphone + code SMS
+### Familles, seniors, accompagnants : téléphone + code (WhatsApp ou SMS)
 
-- `POST /api/v1/auth/otp/request` `{ phone }` envoie un code à 6 chiffres ;
-  réponse `202 { sent: true }` identique que le numéro ait un compte ou non.
+- `POST /api/v1/auth/otp/request` `{ phone, channel? }` envoie un code à 6 chiffres ;
+  réponse `202 { sent: true, channel, sms }` identique que le numéro ait un
+  compte ou non : `channel` dit où regarder (`WHATSAPP` ou `SMS`), `sms` si
+  « Recevoir par SMS » (`channel: "SMS"`) est possible.
 - `POST /auth/register` `{ phone, code, firstName, lastName, role, email?, password?, countryCode? }`
   (rôles FAMILY, SENIOR, COMPANION) ; `POST /auth/otp/login` `{ phone, code, remember? }`.
 - Numéros acceptés au format local (`01 97 00 00 00`) ou international, stockés
@@ -96,9 +98,18 @@ Erreurs, toujours au même format :
   nouvelle demande annule les codes précédents ; stocké haché (HMAC, `OTP_PEPPER`).
 - `POST /auth/login` (e-mail + mot de passe) reste possible pour qui a un mot
   de passe.
-- **Fournisseur SMS** : aucun n'est encore branché. `SMS_PROVIDER=console`
-  affiche les codes dans les logs ; l'API refuse de démarrer en production
-  tant qu'un vrai fournisseur n'est pas ajouté.
+- **Canaux** : `OTP_CHANNELS` les essaie dans l'ordre (`whatsapp,sms`) ; un
+  refus immédiat passe au suivant ; la limite horaire est commune.
+- **WhatsApp** (`WHATSAPP_PROVIDER=meta`) : modèle d'authentification Meta
+  (Cloud API) avec bouton « Copier le code », nom `WHATSAPP_TEMPLATE`, langue
+  `WHATSAPP_TEMPLATE_LANG`. Webhook de statut à déclarer chez Meta :
+  `GET|POST /api/v1/auth/otp/whatsapp/webhook` (jeton `WHATSAPP_VERIFY_TOKEN`,
+  signature `X-Hub-Signature-256` avec `WHATSAPP_APP_SECRET`). Un échec de
+  livraison signalé pour un code encore valable en renvoie un nouveau par SMS
+  si le SMS est actif. `console` affiche les codes dans les logs.
+- **SMS** : aucun fournisseur n'est encore branché. `SMS_PROVIDER=console`
+  affiche les codes dans les logs ; en production, `OTP_CHANNELS` doit valoir
+  `whatsapp` tant qu'un vrai fournisseur SMS n'est pas ajouté.
 
 ### Équipe : rôles, permissions, double authentification
 
@@ -383,9 +394,10 @@ lien : rien de privé ne sort de la plateforme.
   enregistré deux fois.
 - Cycles : choisir une formule ouvre un premier cycle ; la cagnotte le paie
   dès qu'elle suffit. Ensuite, toutes les 15 minutes (pg-boss) : nouveau
-  cycle `billingLeadDays` avant la fin de période, rappels SMS à J-7/J-3/J-1,
+  cycle `billingLeadDays` avant la fin de période, rappels à J-7/J-3/J-1 (cloche + e-mail, de 8 h à 20 h),
   appel au titulaire à l'échéance (délai `holderGraceDays`), puis suspension
-  et annulation des visites à venir. L'argent versé reste dans la cagnotte.
+  et annulation des visites à venir ; chaque étape prévient par la cloche et
+  l'e-mail (non désactivables), comme le versement d'un senior à sa famille. L'argent versé reste dans la cagnotte.
 - Espèces : la finance enregistre un versement (`POST /admin/seniors/:id/pot/manual`).
 - En dev, `PAYMENT_PROVIDER=fake` : le front propose « Simuler le paiement ».
   Avec KkiaPay en sandbox, numéros de test : MTN `97000000` (succès),
@@ -400,7 +412,7 @@ lien : rien de privé ne sort de la plateforme.
   par dette positive qui a un numéro Mobile Money (`payoutMinXof` fixe un
   minimum). La finance valide (`/admin/payouts/:id/approve`), envoie l'argent
   à la main, puis saisit la référence de l'opérateur (`/sent`) : la dette est
-  soldée (`PAYOUT`) et le bénéficiaire reçoit un SMS. Un échec (`/failed`) ne
+  soldée (`PAYOUT`) et le bénéficiaire est prévenu (cloche + e-mail). Un échec (`/failed`) ne
   passe aucune écriture ; la dette repart au lot suivant. Aucun prestataire
   n'est appelé.
 - Un brouillon suit la dette jusqu'à sa validation ; un versement validé ne

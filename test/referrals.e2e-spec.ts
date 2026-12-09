@@ -7,7 +7,7 @@ import {
   createTestApp,
   resetDatabase,
   signUp,
-  smsCode,
+  loginCode,
 } from './app.js';
 
 let n = 0;
@@ -23,7 +23,7 @@ async function register(
     .post('/api/v1/auth/register')
     .send({
       phone,
-      code: await smsCode(app, phone),
+      code: await loginCode(app, phone),
       firstName: `Ami${n}`,
       lastName: 'Test',
       role,

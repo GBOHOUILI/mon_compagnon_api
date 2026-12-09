@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
-import type { OtpChallenge } from '../../../generated/prisma/client.js';
+import type {
+  OtpChallenge,
+  OtpChannel,
+} from '../../../generated/prisma/client.js';
 
 @Injectable()
 export class OtpRepository {
@@ -17,6 +20,8 @@ export class OtpRepository {
     codeHash: string;
     expiresAt: Date;
     createdAt: Date;
+    channel: OtpChannel;
+    providerMessageId: string | null;
   }): Promise<OtpChallenge> {
     return this.prisma.otpChallenge.create({ data });
   }
@@ -43,6 +48,12 @@ export class OtpRepository {
       data: { attempts: { increment: 1 } },
     });
     return count === 1;
+  }
+
+  byMessageId(providerMessageId: string): Promise<OtpChallenge | null> {
+    return this.prisma.otpChallenge.findUnique({
+      where: { providerMessageId },
+    });
   }
 
   async consume(id: string, at: Date): Promise<void> {
