@@ -29,4 +29,8 @@ export class PublicCompanionDto {
   @ApiProperty() languages: string[];
   @ApiProperty({ nullable: true }) bio: string | null;
   @ApiProperty({ nullable: true }) photoUrl: string | null;
+  @ApiProperty({ nullable: true, description: 'Average, from 3 reviews' })
+  rating: number | null;
+  @ApiProperty() reviewCount: number;
+  @ApiProperty() visitsDone: number;
 }

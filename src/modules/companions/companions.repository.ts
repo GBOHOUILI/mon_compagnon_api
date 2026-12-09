@@ -52,6 +52,22 @@ export class CompanionsRepository {
     });
   }
 
+  /** Ratings left visible by the team and done visits, per companion. */
+  async reviewStats(ids: string[]) {
+    const [reviews, done] = await Promise.all([
+      this.prisma.visitReview.findMany({
+        where: { hiddenAt: null, visit: { companionId: { in: ids } } },
+        select: { rating: true, visit: { select: { companionId: true } } },
+      }),
+      this.prisma.visit.groupBy({
+        by: ['companionId'],
+        where: { companionId: { in: ids }, status: 'DONE' },
+        _count: { _all: true },
+      }),
+    ]);
+    return { reviews, done };
+  }
+
   findVerified(city?: string) {
     return this.prisma.companionProfile.findMany({
       where: {

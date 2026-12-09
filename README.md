@@ -243,6 +243,21 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   autorisations. Le cercle, les invitations et la cagnotte restent au
   titulaire ; un simple membre lit la fiche sans la modifier.
 
+## Avis sur les visites (`visits`)
+
+- Le senior et chaque membre de son cercle laissent au plus un avis par visite
+  terminée (1 à 5 étoiles, commentaire de 500 caractères chiffré), modifiable
+  ou retirable pendant 14 jours : `PUT|DELETE /visits/:id/review`. Les visites
+  terminées portent `reviewOpenUntil`.
+- `GET /seniors/:id/reviews` (le cercle), `GET /companions/me/reviews`
+  (l'accompagnant : moyenne et avis, sans auteur).
+- `GET /companions` donne `rating` (moyenne, seulement à partir de 3 avis),
+  `reviewCount` et `visitsDone`. Les commentaires ne sortent jamais vers les
+  autres familles.
+- Équipe (OPS) : `GET /admin/reviews?low=true` (2 étoiles ou moins, lecture
+  auditée), `POST /admin/reviews/:id/hide` avec un motif (audité, l'avis ne
+  compte plus).
+
 ## Profil et photos
 
 - `PATCH /users/me` : prénom et nom (1 à 60 caractères), audité. Refusé à

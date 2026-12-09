@@ -66,6 +66,7 @@ model User {
   adminGrants      AdminGrant[]
   seniorProfile    SeniorProfile?
   messages         Message[]
+  visitReviews     VisitReview[]
   circleMembers    CircleMember[]
   companionProfile CompanionProfile?
   referralCode     ReferralCode?
@@ -497,10 +498,34 @@ model Visit {
   wellbeingCheck              WellbeingCheck?
   creditSource                VisitCredit?     @relation("creditSource")
   creditUsed                  VisitCredit?     @relation("creditUsed")
+  reviews                     VisitReview[]
 
   @@index([companionId, scheduledStart])
   @@index([seniorId, scheduledStart])
   @@map("visits")
+  @@schema("visits")
+}
+
+/// One review per visit and author (senior or relative), editable for 14 days.
+model VisitReview {
+  id           String    @id @default(uuid()) @db.Uuid
+  visitId      String    @map("visit_id") @db.Uuid
+  visit        Visit     @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  authorId     String    @map("author_id") @db.Uuid
+  author       User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  // 1 to 5, enforced by a check constraint in the migration.
+  rating       Int
+  commentEnc   Bytes?    @map("comment_enc")
+  // Hidden by the team: kept for the record, left out of every rating.
+  hiddenAt     DateTime? @map("hidden_at")
+  hiddenBy     String?   @map("hidden_by") @db.Uuid
+  hiddenReason String?   @map("hidden_reason")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@unique([visitId, authorId])
+  @@index([createdAt])
+  @@map("visit_reviews")
   @@schema("visits")
 }
 
