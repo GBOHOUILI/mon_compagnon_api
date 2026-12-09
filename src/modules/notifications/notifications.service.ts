@@ -187,6 +187,21 @@ export class NotificationsService {
     });
   }
 
+  /** Billing and payouts: their text is theirs, the bell and e-mail are ours. */
+  tell(
+    userIds: string[],
+    kind: NotificationKind,
+    title: string,
+    seniorId?: string,
+  ) {
+    return this.safely(kind.toLowerCase(), async () => {
+      const people = await Promise.all(
+        [...new Set(userIds)].map((id) => this.repo.user(id)),
+      );
+      await this.send(people, kind, title, seniorId);
+    });
+  }
+
   fileSubmitted(companionProfileId: string) {
     return this.safely('file submitted', async () => {
       const [{ user }, team] = await Promise.all([

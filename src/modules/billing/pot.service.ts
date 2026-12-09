@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { CLOCK, type Clock } from '../../core/common/clock.js';
 import type { Payment } from '../../generated/prisma/client.js';
-import { SMS_SENDER, type SmsSender } from '../auth/otp/sms.sender.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { CircleAccess } from '../seniors/circle-access.service.js';
@@ -29,7 +29,7 @@ export class PotService {
     private readonly ledger: LedgerService,
     private readonly payments: PaymentsService,
     private readonly access: CircleAccess,
-    @Inject(SMS_SENDER) private readonly sms: SmsSender,
+    private readonly notifications: NotificationsService,
     @Inject(CLOCK) private readonly now: Clock,
   ) {
     this.payments.onSucceeded((payment) => this.tellFamily(payment));
@@ -149,21 +149,21 @@ export class PotService {
       throw new ConflictException('Monthly cap reached');
   }
 
-  // An SMS failure must never undo a payment the provider already took.
+  // A lost notice must never undo a payment the provider already took.
   private async tellFamily(payment: Payment) {
     try {
       const circle = await this.billing.circle(payment.circleId);
       if (!circle.senior.userId || circle.senior.userId !== payment.payerId)
         return;
-      const text = `Mon Compagnon : ${circle.senior.firstName} a versé ${payment.amountXof} FCFA dans sa cagnotte.`;
-      await Promise.all(
-        circle.members
-          .filter((m) => m.role !== 'SENIOR')
-          .map((m) => this.sms.send(m.user.phone, text)),
+      await this.notifications.tell(
+        circle.members.filter((m) => m.role !== 'SENIOR').map((m) => m.userId),
+        'SENIOR_CONTRIBUTED',
+        `${circle.senior.firstName} a versé ${payment.amountXof} FCFA dans sa cagnotte`,
+        circle.senior.id,
       );
     } catch (e) {
       this.logger.warn(
-        `senior payment SMS ${payment.id}: ${(e as Error).message}`,
+        `senior payment notice ${payment.id}: ${(e as Error).message}`,
       );
     }
   }
