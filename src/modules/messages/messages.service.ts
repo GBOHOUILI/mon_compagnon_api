@@ -5,7 +5,7 @@ import { MessagesRepository } from './messages.repository.js';
 
 const PAGE = 50;
 // A companion keeps the thread this long after their last visit with the senior.
-const COMPANION_WINDOW_MS = 30 * 86_400_000;
+export const COMPANION_WINDOW_MS = 30 * 86_400_000;
 
 type Row = Awaited<ReturnType<MessagesRepository['page']>>[number];
 
@@ -69,12 +69,14 @@ export class MessagesService {
     );
   }
 
-  /** Circle members, then companions of a recent visit; anyone else gets 404. */
+  /** Circle members, then companions of a recent visit. */
+  async canOpen(seniorId: string, userId: string): Promise<boolean> {
+    if (await this.access.membership(seniorId, userId)) return true;
+    return this.messages.companionHasVisit(seniorId, userId, this.since());
+  }
+
   private async allowed(seniorId: string, userId: string): Promise<void> {
-    if (await this.access.membership(seniorId, userId)) return;
-    if (
-      !(await this.messages.companionHasVisit(seniorId, userId, this.since()))
-    )
+    if (!(await this.canOpen(seniorId, userId)))
       throw new NotFoundException('Senior not found');
   }
 

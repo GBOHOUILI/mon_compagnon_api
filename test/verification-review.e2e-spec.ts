@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import sharp from 'sharp';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
 import { adminAgent, createTestApp, resetDatabase, signUp } from './app.js';
 
@@ -10,6 +11,12 @@ const REQUIRED = [
   'REFERENCE',
 ];
 const pdf = (text: string) => Buffer.from(`%PDF-1.7\n${text}`);
+const face = () =>
+  sharp({
+    create: { width: 600, height: 600, channels: 3, background: '#33465a' },
+  })
+    .jpeg()
+    .toBuffer();
 
 describe('verification review (e2e)', () => {
   let app: INestApplication;
@@ -20,8 +27,13 @@ describe('verification review (e2e)', () => {
   afterAll(() => app.close());
 
   /** A companion who sent the five required documents (status PENDING). */
-  async function pendingCompanion() {
+  async function pendingCompanion(withPhoto = true) {
     const c = await signUp(app, 'COMPANION', 'Julienne');
+    if (withPhoto)
+      await c.agent
+        .put('/api/v1/users/me/photo')
+        .attach('file', await face(), 'face.jpg')
+        .expect(200);
     await c.agent
       .put('/api/v1/companions/me')
       .send({ city: 'Cotonou', languages: ['fr'] })
@@ -69,6 +81,19 @@ describe('verification review (e2e)', () => {
       city: 'Cotonou',
     });
     expect(body[0].documents).toHaveLength(5);
+    expect(body[0].photoUrl).toMatch(/^\/api\/v1\/users\/.+\/photo\?v=/);
+    await ops.agent.get(body[0].photoUrl as string).expect(200);
+  });
+
+  it('verify needs a profile photo', async () => {
+    const c = await pendingCompanion(false);
+    const ops = await adminAgent(app, ['OPS']);
+    await acceptAll(ops, c.base);
+    const res = await ops.agent
+      .post(c.base)
+      .send({ decision: 'VERIFY' })
+      .expect(409);
+    expect(res.body.message).toBe('A profile photo is required');
   });
 
   it('reading a file returns it and is audited', async () => {

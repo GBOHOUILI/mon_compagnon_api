@@ -61,4 +61,5 @@ export class QueueItemDto {
   @ApiProperty({ enum: VerificationStatus }) status: VerificationStatus;
   @ApiProperty() submittedAt: Date;
   @ApiProperty({ type: [QueueDocumentDto] }) documents: QueueDocumentDto[];
+  @ApiProperty({ nullable: true }) photoUrl: string | null;
 }

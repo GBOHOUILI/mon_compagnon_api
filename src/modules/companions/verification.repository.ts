@@ -14,7 +14,14 @@ export class VerificationRepository {
     return this.prisma.companionProfile.findMany({
       where: { verificationStatus: status },
       include: {
-        user: { select: { firstName: true, lastName: true } },
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            photoUpdatedAt: true,
+          },
+        },
         documents: {
           select: { id: true, type: true, status: true },
           orderBy: { createdAt: 'asc' },
@@ -27,7 +34,10 @@ export class VerificationRepository {
   findProfile(id: string) {
     return this.prisma.companionProfile.findUnique({
       where: { id },
-      include: { documents: { select: { type: true, status: true } } },
+      include: {
+        documents: { select: { type: true, status: true } },
+        user: { select: { photoKey: true } },
+      },
     });
   }
 

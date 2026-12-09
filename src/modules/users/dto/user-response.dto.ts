@@ -5,6 +5,7 @@ import {
   UserStatus,
 } from '../../../generated/prisma/client.js';
 
+import { userPhotoUrl } from '../../../core/common/photo-url.js';
 /** Public view of a user: never exposes the password hash. */
 export class UserResponseDto {
   @ApiProperty() id: string;
@@ -16,8 +17,14 @@ export class UserResponseDto {
   @ApiProperty({ enum: Role }) role: Role;
   @ApiProperty({ enum: UserStatus }) status: UserStatus;
   @ApiProperty() createdAt: Date;
+  @ApiProperty({
+    nullable: true,
+    example: '/api/v1/users/…/photo?v=1765000000000',
+  })
+  photoUrl: string | null;
 
-  static from(user: User): UserResponseDto {
+  /** A senior's avatar is the senior photo: the caller passes it. */
+  static from(user: User, photoUrl = userPhotoUrl(user)): UserResponseDto {
     const {
       id,
       email,
@@ -39,6 +46,7 @@ export class UserResponseDto {
       role,
       status,
       createdAt,
+      photoUrl,
     });
   }
 }

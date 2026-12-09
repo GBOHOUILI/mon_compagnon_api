@@ -23,7 +23,15 @@ const companionPublic = {
   companion: {
     select: {
       id: true,
-      user: { select: { firstName: true, lastName: true, phone: true } },
+      user: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          photoUpdatedAt: true,
+        },
+      },
     },
   },
 } satisfies Prisma.VisitInclude;

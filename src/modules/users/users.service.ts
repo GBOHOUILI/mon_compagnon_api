@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Role, User, UserStatus } from '../../generated/prisma/client.js';
+import { seniorPhotoUrl, userPhotoUrl } from '../../core/common/photo-url.js';
 import { UsersRepository } from './users.repository.js';
 
 export interface NewUser {
@@ -28,6 +29,13 @@ export class UsersService {
 
   findById(id: string) {
     return this.users.findById(id);
+  }
+
+  /** The account photo, or for a senior the photo on their senior record. */
+  async photoUrlOf(user: User): Promise<string | null> {
+    if (user.role !== 'SENIOR') return userPhotoUrl(user);
+    const senior = await this.users.seniorPhotoOf(user.id);
+    return senior && seniorPhotoUrl(senior);
   }
 
   findByEmail(email: string) {

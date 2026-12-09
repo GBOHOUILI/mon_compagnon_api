@@ -56,6 +56,9 @@ model User {
   // Consecutive wrong TOTP codes; 5 lock the account for 15 minutes.
   totpFailedCount  Int               @default(0) @map("totp_failed_count")
   totpLockedUntil  DateTime?         @map("totp_locked_until")
+  // Encrypted profile photo in the file storage; null shows the initials.
+  photoKey         String?           @map("photo_key")
+  photoUpdatedAt   DateTime?         @map("photo_updated_at")
   deletedAt        DateTime?         @map("deleted_at")
   createdAt        DateTime          @default(now()) @map("created_at")
   updatedAt        DateTime          @updatedAt @map("updated_at")
@@ -156,6 +159,9 @@ model SeniorProfile {
   emergencyName      String?       @map("emergency_name")
   emergencyPhone     String?       @map("emergency_phone")
   monthlySpendCapXof Int           @default(0) @map("monthly_spend_cap_xof")
+  // Also the senior's own avatar when they have an account.
+  photoKey           String?       @map("photo_key")
+  photoUpdatedAt     DateTime?     @map("photo_updated_at")
   deletedAt          DateTime?     @map("deleted_at")
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
@@ -330,15 +336,15 @@ model AvailabilitySlot {
 }
 
 model Medication {
-  id              String        @id @default(uuid()) @db.Uuid
-  seniorId        String        @map("senior_id") @db.Uuid
-  senior          SeniorProfile @relation(fields: [seniorId], references: [id], onDelete: Cascade)
-  nameEnc         Bytes         @map("name_enc")
-  instructionsEnc Bytes?        @map("instructions_enc")
+  id              String             @id @default(uuid()) @db.Uuid
+  seniorId        String             @map("senior_id") @db.Uuid
+  senior          SeniorProfile      @relation(fields: [seniorId], references: [id], onDelete: Cascade)
+  nameEnc         Bytes              @map("name_enc")
+  instructionsEnc Bytes?             @map("instructions_enc")
   times           String[]
-  active          Boolean       @default(true)
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
+  active          Boolean            @default(true)
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
   intakes         MedicationIntake[]
 
   @@index([seniorId])
@@ -584,8 +590,8 @@ enum AlertStatus {
 }
 
 model WellbeingAlert {
-  id             String         @id @default(uuid()) @db.Uuid
-  seniorId       String         @map("senior_id") @db.Uuid
+  id             String          @id @default(uuid()) @db.Uuid
+  seniorId       String          @map("senior_id") @db.Uuid
   // Null when the circle raised the alert itself, outside any visit.
   checkId        String?         @map("check_id") @db.Uuid
   check          WellbeingCheck? @relation(fields: [checkId], references: [id], onDelete: Restrict)
@@ -593,11 +599,11 @@ model WellbeingAlert {
   raisedBy       String?         @map("raised_by") @db.Uuid
   indicator      String?
   rule           AlertRule
-  status         AlertStatus    @default(OPEN)
-  handledBy      String?        @map("handled_by") @db.Uuid
-  resolutionNote String?        @map("resolution_note")
-  createdAt      DateTime       @default(now()) @map("created_at")
-  updatedAt      DateTime       @updatedAt @map("updated_at")
+  status         AlertStatus     @default(OPEN)
+  handledBy      String?         @map("handled_by") @db.Uuid
+  resolutionNote String?         @map("resolution_note")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
 
   @@index([seniorId, createdAt])
   @@index([status])

@@ -1,3 +1,4 @@
+import { userPhotoUrl } from '../../core/common/photo-url.js';
 import {
   BadRequestException,
   ConflictException,
@@ -46,6 +47,7 @@ export class VerificationService {
       companionId: p.id,
       firstName: p.user.firstName,
       lastName: p.user.lastName,
+      photoUrl: userPhotoUrl(p.user),
       city: p.city,
       status: p.verificationStatus,
       submittedAt: p.updatedAt,
@@ -128,6 +130,9 @@ export class VerificationService {
       );
       if (!REQUIRED_DOCUMENTS.every((t) => accepted.has(t)))
         throw new ConflictException('All required documents must be accepted');
+      // Families must recognise at the door who they let in.
+      if (!profile.user.photoKey)
+        throw new ConflictException('A profile photo is required');
     }
     const now = new Date();
     const moved = await this.repo.transition(

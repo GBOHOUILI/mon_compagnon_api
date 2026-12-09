@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { userPhotoUrl } from '../../core/common/photo-url.js';
 import { FieldCipher } from '../../core/crypto/field-cipher.js';
 import type {
   AvailabilitySlot,
@@ -107,6 +108,7 @@ export class CompanionsService {
       district: c.district,
       languages: c.languages,
       bio: c.bio,
+      photoUrl: userPhotoUrl(c.user),
     }));
   }
 
