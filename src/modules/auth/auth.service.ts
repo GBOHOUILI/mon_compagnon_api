@@ -6,7 +6,7 @@ import {
 import * as argon2 from 'argon2';
 import type { User } from '../../generated/prisma/client.js';
 import { ReferralsService } from '../referrals/referrals.service.js';
-import { UsersService } from '../users/users.service.js';
+import { UsersService, normalizeEmail } from '../users/users.service.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { OtpLoginDto } from './dto/otp-login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
@@ -55,15 +55,24 @@ export class AuthService {
     ip?: string,
   ): Promise<Session> {
     const { password, code, referralCode, ...profile } = dto;
-    if (!(await this.otp.verify(dto.phone, code)))
-      throw new UnauthorizedException(INVALID_CODE);
+    // An e-mail code proves the address it went to, not the phone.
+    const proof = await this.otp.check(
+      dto.phone,
+      code,
+      (p) =>
+        p.channel !== 'EMAIL' ||
+        (!!dto.email && normalizeEmail(dto.email) === p.sentTo),
+    );
+    if (!proof) throw new UnauthorizedException(INVALID_CODE);
     const passwordHash = password
       ? await argon2.hash(password, { type: argon2.argon2id })
       : undefined;
     const user = await this.users.create({
       ...profile,
       passwordHash,
-      phoneVerifiedAt: new Date(),
+      ...(proof.channel === 'EMAIL'
+        ? { emailVerifiedAt: new Date() }
+        : { phoneVerifiedAt: new Date() }),
     });
     await this.referrals.attachQuietly(user.id, referralCode, ip);
     return this.openSession(user, false, userAgent);
@@ -91,9 +100,17 @@ export class AuthService {
   }
 
   async loginWithPhone(dto: OtpLoginDto, userAgent?: string): Promise<Session> {
-    const valid = await this.otp.verify(dto.phone, dto.code);
-    const user = valid ? await this.users.findByPhone(dto.phone) : null;
-    if (!user) throw new UnauthorizedException(INVALID_CODE);
+    const user = await this.users.findByPhone(dto.phone);
+    // A mailed code counts only if the address is still the account's.
+    const proof = await this.otp.check(
+      dto.phone,
+      dto.code,
+      (p) =>
+        !!user &&
+        (p.channel !== 'EMAIL' ||
+          (!!user.emailVerifiedAt && user.email === p.sentTo)),
+    );
+    if (!proof || !user) throw new UnauthorizedException(INVALID_CODE);
     if (user.status !== 'ACTIVE')
       throw new ForbiddenException('Account suspended');
     // An SMS code alone is too weak for back-office access.

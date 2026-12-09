@@ -98,8 +98,13 @@ Erreurs, toujours au même format :
   nouvelle demande annule les codes précédents ; stocké haché (HMAC, `OTP_PEPPER`).
 - `POST /auth/login` (e-mail + mot de passe) reste possible pour qui a un mot
   de passe.
-- **Canaux** : `OTP_CHANNELS` les essaie dans l'ordre (`whatsapp,sms`) ; un
-  refus immédiat passe au suivant ; la limite horaire est commune.
+- **Canaux** : `OTP_CHANNELS` les essaie dans l'ordre (`whatsapp`, `email`,
+  `sms`) ; un refus immédiat passe au suivant ; la limite horaire est commune.
+- **E-mail** (`email`, envoyé par `MAIL_PROVIDER`) : le code d'un compte part
+  uniquement à son adresse vérifiée ; pour une inscription, à l'adresse saisie
+  (`email` de `POST /auth/otp/request`), qui doit être la même à
+  `POST /auth/register` et devient alors vérifiée (le téléphone, lui, ne l'est
+  pas). Sans adresse connue, rien n'est envoyé mais la réponse est identique.
 - **WhatsApp** (`WHATSAPP_PROVIDER=meta`) : modèle d'authentification Meta
   (Cloud API) avec bouton « Copier le code », nom `WHATSAPP_TEMPLATE`, langue
   `WHATSAPP_TEMPLATE_LANG`. Webhook de statut à déclarer chez Meta :
@@ -108,8 +113,9 @@ Erreurs, toujours au même format :
   livraison signalé pour un code encore valable en renvoie un nouveau par SMS
   si le SMS est actif. `console` affiche les codes dans les logs.
 - **SMS** : aucun fournisseur n'est encore branché. `SMS_PROVIDER=console`
-  affiche les codes dans les logs ; en production, `OTP_CHANNELS` doit valoir
-  `whatsapp` tant qu'un vrai fournisseur SMS n'est pas ajouté.
+  affiche les codes dans les logs ; en production, `OTP_CHANNELS` ne doit pas
+  contenir `sms` tant qu'un vrai fournisseur SMS n'est pas ajouté (`email`
+  seul en attendant WhatsApp).
 
 ### Équipe : rôles, permissions, double authentification
 

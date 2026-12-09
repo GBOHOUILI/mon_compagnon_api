@@ -58,7 +58,7 @@ export class AuthController {
   @Post('otp/request')
   @HttpCode(202)
   async requestCode(@Body() dto: OtpRequestDto) {
-    const channel = await this.otp.request(dto.phone, dto.channel);
+    const channel = await this.otp.request(dto.phone, dto.channel, dto.email);
     return {
       sent: true,
       channel: channel ?? this.otp.firstChannel,

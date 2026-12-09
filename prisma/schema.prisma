@@ -120,6 +120,7 @@ model AdminGrant {
 enum OtpChannel {
   WHATSAPP
   SMS
+  EMAIL
 
   @@schema("identity")
 }
@@ -135,6 +136,8 @@ model OtpChallenge {
   channel           OtpChannel @default(SMS)
   /// Provider's id of the message, to match its delivery reports.
   providerMessageId String?    @unique @map("provider_message_id")
+  /// E-mail codes: the address the code went to, checked at sign-in and sign-up.
+  sentTo            String?    @map("sent_to")
 
   @@index([phone, createdAt])
   @@map("otp_challenges")

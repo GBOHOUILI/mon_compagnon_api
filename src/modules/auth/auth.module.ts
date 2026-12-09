@@ -18,7 +18,12 @@ import {
   OTP_CHANNELS,
   type OtpChannel,
   SmsOtpChannel,
+  EmailOtpChannel,
 } from './otp/otp.channels.js';
+import {
+  MAIL_SENDER,
+  type MailSender,
+} from '../notifications/email/mail.sender.js';
 import {
   ConsoleSmsSender,
   MemorySmsSender,
@@ -100,14 +105,19 @@ const ISSUER = 'mon-compagnon-api';
     },
     {
       provide: OTP_CHANNELS,
-      inject: [ConfigService, SMS_SENDER, WHATSAPP_CHANNEL],
+      inject: [ConfigService, SMS_SENDER, WHATSAPP_CHANNEL, MAIL_SENDER],
       useFactory: (
         config: ConfigService<Env, true>,
         sms: SmsSender,
         whatsapp: OtpChannel,
+        mail: MailSender,
       ): OtpChannel[] =>
         otpChannels(config.get('OTP_CHANNELS', { infer: true })).map((c) =>
-          c === 'whatsapp' ? whatsapp : new SmsOtpChannel(sms),
+          c === 'whatsapp'
+            ? whatsapp
+            : c === 'email'
+              ? new EmailOtpChannel(mail)
+              : new SmsOtpChannel(sms),
         ),
     },
     { provide: APP_GUARD, useClass: AuthGuard },

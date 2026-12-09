@@ -1,6 +1,7 @@
 import type { OtpChallenge } from '../../../generated/prisma/client.js';
 import type { OtpRepository } from './otp.repository.js';
-import { SmsOtpChannel } from './otp.channels.js';
+import { MemoryMailSender } from '../../notifications/email/mail.sender.js';
+import { EmailOtpChannel, SmsOtpChannel } from './otp.channels.js';
 import { OtpService } from './otp.service.js';
 import { MemorySmsSender } from './sms.sender.js';
 import { MemoryWhatsAppChannel } from './whatsapp.channel.js';
@@ -11,6 +12,8 @@ const TEXT =
 
 function fakeRepository() {
   const rows: OtpChallenge[] = [];
+  /** phone -> verified e-mail of the account (null: account without one). */
+  const accounts = new Map<string, string | null>();
   const repo: OtpRepository = {
     countSince: async (phone, since) =>
       rows.filter((r) => r.phone === phone && r.createdAt >= since).length,
@@ -19,6 +22,7 @@ function fakeRepository() {
         id: `otp-${rows.length}`,
         attempts: 0,
         consumedAt: null,
+        sentTo: null,
         ...data,
       };
       rows.push(row);
@@ -41,19 +45,25 @@ function fakeRepository() {
     consume: async (id, at) => {
       rows.find((r) => r.id === id)!.consumedAt = at;
     },
+    accountEmail: async (phone) => accounts.get(phone),
     byMessageId: async (id) =>
       rows.find((r) => r.providerMessageId === id) ?? null,
   } as OtpRepository;
-  return { rows, repo };
+  return { rows, repo, accounts };
 }
 
-function setup(order: ('whatsapp' | 'sms')[] = ['sms']) {
+function setup(order: ('whatsapp' | 'sms' | 'email')[] = ['sms']) {
   let now = new Date('2026-12-04T10:00:00Z').getTime();
-  const { rows, repo } = fakeRepository();
+  const { rows, repo, accounts } = fakeRepository();
   const sms = new MemorySmsSender();
   const whatsapp = new MemoryWhatsAppChannel();
+  const mail = new MemoryMailSender();
   const channels = order.map((c) =>
-    c === 'sms' ? new SmsOtpChannel(sms) : whatsapp,
+    c === 'sms'
+      ? new SmsOtpChannel(sms)
+      : c === 'email'
+        ? new EmailOtpChannel(mail)
+        : whatsapp,
   );
   const otp = new OtpService(
     repo,
@@ -61,7 +71,15 @@ function setup(order: ('whatsapp' | 'sms')[] = ['sms']) {
     'p'.repeat(32),
     () => new Date(now),
   );
-  return { rows, sms, whatsapp, otp, advance: (ms: number) => (now += ms) };
+  return {
+    rows,
+    sms,
+    whatsapp,
+    mail,
+    accounts,
+    otp,
+    advance: (ms: number) => (now += ms),
+  };
 }
 
 describe('OtpService', () => {
@@ -214,6 +232,59 @@ describe('OtpService', () => {
       await otp.deliveryFailed(whatsapp.sent[0].id);
       expect(whatsapp.sent).toHaveLength(1);
       expect(rows[0].consumedAt).toBeNull();
+    });
+  });
+
+  describe('by e-mail', () => {
+    const codeIn = (text: string) => text.match(/\b\d{6}\b/)?.[0];
+
+    it('sends the code to the verified e-mail of the account', async () => {
+      const { otp, mail, accounts, rows } = setup(['email']);
+      accounts.set(PHONE, 'nadege@example.bj');
+      expect(await otp.request(PHONE)).toBe('EMAIL');
+      expect(mail.sent.map((m) => m.to)).toEqual(['nadege@example.bj']);
+      expect(rows[0]).toMatchObject({
+        channel: 'EMAIL',
+        sentTo: 'nadege@example.bj',
+      });
+      const code = codeIn(mail.sent[0].text)!;
+      expect(mail.sent[0].subject).toContain(code);
+      expect(await otp.check(PHONE, code)).toEqual({
+        channel: 'EMAIL',
+        sentTo: 'nadege@example.bj',
+      });
+    });
+
+    it('never sends an existing account’s code to a typed address', async () => {
+      const { otp, mail, accounts } = setup(['email']);
+      accounts.set(PHONE, 'nadege@example.bj');
+      await otp.request(PHONE, undefined, 'intrus@example.com');
+      expect(mail.sent.map((m) => m.to)).toEqual(['nadege@example.bj']);
+    });
+
+    it('sends to the typed address for a phone without account', async () => {
+      const { otp, mail, rows } = setup(['email']);
+      await otp.request(PHONE, undefined, ' Nouveau@Example.bj ');
+      expect(mail.sent.map((m) => m.to)).toEqual(['nouveau@example.bj']);
+      expect(rows[0].sentTo).toBe('nouveau@example.bj');
+    });
+
+    it('answers the same and sends nothing without an address', async () => {
+      const { otp, mail, accounts, rows } = setup(['email']);
+      accounts.set(PHONE, null);
+      expect(await otp.request(PHONE, undefined, 'x@example.com')).toBe(
+        'EMAIL',
+      );
+      expect(await otp.request('+2290197000009')).toBe('EMAIL');
+      expect(mail.sent).toHaveLength(0);
+      expect(rows).toHaveLength(0);
+    });
+
+    it('tries the next channel when there is no address', async () => {
+      const { otp, mail, sms } = setup(['email', 'sms']);
+      expect(await otp.request(PHONE)).toBe('SMS');
+      expect(mail.sent).toHaveLength(0);
+      expect(sms.sent).toHaveLength(1);
     });
   });
 });

@@ -37,11 +37,9 @@ export class RegisterDto {
   @ApiProperty({
     required: false,
     minLength: 8,
-    description: 'Required with an email',
+    description: 'Enables sign-in by e-mail and password',
   })
-  @ValidateIf(
-    (dto: RegisterDto) => dto.email !== undefined || dto.password !== undefined,
-  )
+  @ValidateIf((dto: RegisterDto) => dto.password !== undefined)
   @IsString()
   @MinLength(8)
   @MaxLength(128)

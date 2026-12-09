@@ -12,6 +12,7 @@ export interface NewUser {
   role: Role;
   passwordHash?: string;
   phoneVerifiedAt?: Date;
+  emailVerifiedAt?: Date;
 }
 
 export const TOTP_MAX_FAILURES = 5;

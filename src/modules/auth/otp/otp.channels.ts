@@ -1,4 +1,6 @@
 import type { OtpChannel as OtpChannelKind } from '../../../generated/prisma/client.js';
+import type { MailSender } from '../../notifications/email/mail.sender.js';
+import { loginCodeMail } from '../../notifications/email/mail.templates.js';
 import type { SmsSender } from './sms.sender.js';
 
 export type { OtpChannelKind };
@@ -8,8 +10,11 @@ export const OTP_CHANNELS = Symbol('OTP_CHANNELS');
 
 export interface OtpChannel {
   readonly kind: OtpChannelKind;
-  /** Throws when refused at once; returns the provider's message id when it gives one. */
-  send(phone: string, code: string): Promise<string | null>;
+  /**
+   * Throws when refused at once; returns the provider's message id when it
+   * gives one. `email`: where an e-mail code goes, chosen by the service.
+   */
+  send(phone: string, code: string, email?: string): Promise<string | null>;
 }
 
 export const codeText = (code: string) =>
@@ -22,6 +27,18 @@ export class SmsOtpChannel implements OtpChannel {
 
   async send(phone: string, code: string) {
     await this.sms.send(phone, codeText(code));
+    return null;
+  }
+}
+
+export class EmailOtpChannel implements OtpChannel {
+  readonly kind = 'EMAIL' as const;
+
+  constructor(private readonly mail: MailSender) {}
+
+  async send(_phone: string, code: string, email?: string) {
+    if (!email) throw new Error('No address');
+    await this.mail.send(loginCodeMail(email, code));
     return null;
   }
 }
