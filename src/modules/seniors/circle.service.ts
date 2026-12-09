@@ -59,9 +59,10 @@ export class CircleService {
   ): Promise<void> {
     const me = await this.access.require(seniorId, userId);
     const target = await this.target(me.circleId, targetId);
-    if (target.role === 'HOLDER')
+    const { holderId } = await this.circles.findWithActiveMembers(me.circleId);
+    if (target.userId === holderId)
       throw new ConflictException('The holder cannot leave the circle');
-    if (me.role !== 'HOLDER' && targetId !== userId)
+    if (!me.holder && targetId !== userId)
       throw new ForbiddenException('Only the holder can do this');
     await this.circles.markLeft(target, seniorId);
   }

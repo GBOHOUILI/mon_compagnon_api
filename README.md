@@ -242,6 +242,15 @@ un stockage objet. La production refuse de démarrer avec `STORAGE_PROVIDER=loca
   fiche et le compte gardent le même nom), ses médicaments et ses
   autorisations. Le cercle, les invitations et la cagnotte restent au
   titulaire ; un simple membre lit la fiche sans la modifier.
+- Un senior peut aussi s'inscrire seul : `POST /seniors/me` (compte senior,
+  contact d'urgence obligatoire, nom repris du compte) crée sa fiche et son
+  cercle, dont il est le titulaire (`circle.holderId`) en gardant le rôle
+  `SENIOR`. Il choisit sa formule, réserve et annule ses visites, invite ses
+  proches et paie sa cagnotte sans plafond. Les réponses portent `iAmHolder`.
+  Une seule fiche par compte senior : il ne peut plus devenir le senior d'une
+  autre famille.
+- Les alertes vues par l'équipe indiquent `senior.alone` (aucun proche dans le
+  cercle) et le contact d'urgence à appeler.
 
 ## Avis sur les visites (`visits`)
 

@@ -8,7 +8,7 @@ import { beninDate } from '../../core/common/benin-time.js';
 import { addMonth, BillingService } from './billing.service.js';
 import { BillingRepository } from './billing.repository.js';
 import { CyclesRepository } from './cycles.repository.js';
-import { shares } from './shares.js';
+import { isPayer, shares } from './shares.js';
 
 const DAY = 86_400_000;
 const REMINDER_DAYS = [7, 3, 1];
@@ -121,9 +121,7 @@ export class BillingScheduler {
     const cycle = await this.cycles.circleOf(cycleId);
     if (!cycle) return;
     const circle = await this.circles.circle(cycle.subscription.circleId);
-    const family = circle.members.filter(
-      (m) => m.role === 'HOLDER' || m.role === 'MEMBER',
-    );
+    const family = circle.members.filter((m) => isPayer(m, circle.holderId));
     const name = circle.senior.firstName;
     if (outcome.kind === 'remind') {
       const full = await this.cycles.findDue(cycleId);
@@ -132,6 +130,7 @@ export class BillingScheduler {
         circle.shareMode,
         full.amountDueXof,
         circle.members,
+        circle.holderId,
       );
       const paid = await this.circles.paidByPayer(circle.id, full.createdAt);
       const base = `Mon Compagnon : il manque ${outcome.missingXof} FCFA dans la cagnotte de ${name} pour le ${beninDate(full.dueAt)}.`;
@@ -147,7 +146,7 @@ export class BillingScheduler {
       return;
     }
     if (outcome.kind === 'holder') {
-      const holder = family.find((m) => m.role === 'HOLDER');
+      const holder = family.find((m) => m.userId === circle.holderId);
       if (holder)
         await this.send(
           holder.user.phone,

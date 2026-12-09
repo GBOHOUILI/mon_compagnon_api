@@ -14,6 +14,7 @@ import {
 } from '../../core/common/auth/current-user.decorator.js';
 import { Roles } from '../../core/common/auth/roles.decorator.js';
 import { Role } from '../../generated/prisma/client.js';
+import { CreateOwnSeniorDto } from './dto/create-own-senior.dto.js';
 import { CreateSeniorDto } from './dto/create-senior.dto.js';
 import { SeniorResponseDto } from './dto/senior-response.dto.js';
 import { UpdateSeniorDto } from './dto/update-senior.dto.js';
@@ -32,6 +33,16 @@ export class SeniorsController {
     @CurrentUser() user: AuthUser,
   ): Promise<SeniorResponseDto> {
     return this.seniors.create(dto, user.id);
+  }
+
+  /** A senior signing up alone: they hold the circle of their own record. */
+  @Roles(Role.SENIOR)
+  @Post('me')
+  createOwn(
+    @Body() dto: CreateOwnSeniorDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<SeniorResponseDto> {
+    return this.seniors.createOwn(dto, user.id);
   }
 
   @Get()
