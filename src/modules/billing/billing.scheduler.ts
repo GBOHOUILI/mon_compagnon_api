@@ -12,6 +12,11 @@ import { isPayer, shares } from './shares.js';
 
 const DAY = 86_400_000;
 const REMINDER_DAYS = [7, 3, 1];
+// Reminders go out between 08:00 and 20:00 in Bénin (UTC+1).
+const daytime = (at: Date) => {
+  const hour = (at.getUTCHours() + 1) % 24;
+  return hour >= 8 && hour < 20;
+};
 
 type SuspendedListener = (seniorId: string) => Promise<void>;
 
@@ -83,14 +88,17 @@ export class BillingScheduler {
           if (missingXof === 0) return { kind: 'none' };
           const days = Math.ceil((cycle.dueAt.getTime() - now.getTime()) / DAY);
           if (!REMINDER_DAYS.includes(days)) return { kind: 'none' };
+          // Not at night: a later tick of the same day sends it.
+          if (!daytime(now)) return { kind: 'none' };
           if (cycle.lastReminderDays !== null && cycle.lastReminderDays <= days)
             return { kind: 'none' };
           await this.cycles.remindedIn(tx, cycle.id, days);
           return { kind: 'remind', missingXof };
         }
         if (cycle.status === 'OPEN') {
-          if ((await this.billing.settleIn(tx, cycle.id, now)) === 'PAID')
-            return { kind: 'paid' };
+          const settled = await this.billing.settleIn(tx, cycle.id, now);
+          if (settled === 'PAID') return { kind: 'paid' };
+          if (settled === 'ALREADY_PAID') return { kind: 'none' };
           const deadline = new Date(cycle.dueAt.getTime() + grace * DAY);
           await this.cycles.holderCalledIn(tx, cycle, deadline, {
             start: cycle.dueAt,
@@ -103,8 +111,9 @@ export class BillingScheduler {
           cycle.holderDeadlineAt &&
           cycle.holderDeadlineAt <= now
         ) {
-          if ((await this.billing.settleIn(tx, cycle.id, now)) === 'PAID')
-            return { kind: 'paid' };
+          const settled = await this.billing.settleIn(tx, cycle.id, now);
+          if (settled === 'PAID') return { kind: 'paid' };
+          if (settled === 'ALREADY_PAID') return { kind: 'none' };
           await this.cycles.defaultedIn(tx, cycle, now);
           return { kind: 'suspended', seniorId: cycle.subscription.seniorId };
         }

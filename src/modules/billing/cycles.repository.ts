@@ -13,20 +13,21 @@ export class CyclesRepository {
   }
 
   /** The waiting cycle of a pending subscription takes the plan's new price. */
-  async upsertWaiting(
+  async upsertWaitingIn(
+    tx: Prisma.TransactionClient,
     subscriptionId: string,
     amountDueXof: number,
     dueAt: Date,
   ): Promise<BillingCycle> {
-    const open = await this.prisma.billingCycle.findFirst({
+    const open = await tx.billingCycle.findFirst({
       where: { subscriptionId, status: { in: [...WAITING] } },
     });
     return open
-      ? this.prisma.billingCycle.update({
+      ? tx.billingCycle.update({
           where: { id: open.id },
           data: { amountDueXof },
         })
-      : this.prisma.billingCycle.create({
+      : tx.billingCycle.create({
           data: { subscriptionId, amountDueXof, dueAt },
         });
   }

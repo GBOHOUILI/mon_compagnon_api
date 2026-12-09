@@ -64,15 +64,22 @@ export class SubscriptionsService {
     if (!current) await this.rewards.grantWelcome(circleId, plan.priceXof);
     else if (current.status === 'PENDING')
       await this.rewards.adjustWelcome(circleId, plan.priceXof);
-    const sub = await this.subscriptions.upsertPending(
-      seniorId,
-      circleId,
-      plan.id,
-    );
-    await this.billing.openFirstCycle(sub.id, plan.priceXof);
-    return withoutMargin(
-      (await this.subscriptions.findBySenior(seniorId)) ?? sub,
-    );
+    await this.billing.startPlan(circleId, async (tx) => {
+      // Read again under the lock: a payment may have started the plan.
+      const now = await this.subscriptions.findBySeniorIn(tx, seniorId);
+      if (now && now.status !== 'PENDING' && now.status !== 'SUSPENDED')
+        throw new ConflictException('Change of plan comes with billing');
+      const sub = await this.subscriptions.upsertPendingIn(
+        tx,
+        seniorId,
+        circleId,
+        plan.id,
+      );
+      return { subscriptionId: sub.id, amountDueXof: plan.priceXof };
+    });
+    const chosen = await this.subscriptions.findBySenior(seniorId);
+    if (!chosen) throw new NotFoundException('Plan not found');
+    return withoutMargin(chosen);
   }
 
   async view(seniorId: string, userId: string) {
