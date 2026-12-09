@@ -6,6 +6,8 @@ export type Verification = {
   amountXof: number;
   feesXof: number;
   feePaidBy: 'customer' | 'merchant';
+  /** Our payment id as the provider recorded it, when it tells. */
+  partnerId?: string;
 };
 
 /** What the front needs to open the provider's payment window. */

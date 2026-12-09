@@ -90,7 +90,7 @@ describe('billing cycles (e2e)', () => {
     const finance = await adminAgent(app, ['FINANCE']);
     await finance.agent
       .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
-      .send({ amountXof: 22000, note: 'Espèces' })
+      .send({ amountXof: 22000, note: 'Espèces', idempotencyKey: randomUUID() })
       .expect(201);
     expect((await sub()).status).toBe('ACTIVE');
   });

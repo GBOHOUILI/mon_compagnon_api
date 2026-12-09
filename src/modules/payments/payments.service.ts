@@ -127,30 +127,43 @@ export class PaymentsService {
     payerId: string,
     amountXof: number,
     note: string,
+    idempotencyKey: string,
     adminId: string,
   ): Promise<Payment> {
-    const payment = await this.payments.transaction(async (tx) => {
-      const created = await tx.payment.create({
-        data: {
-          payerId,
-          circleId,
-          amountXof,
-          note,
-          purpose: 'POT_CONTRIBUTION',
-          provider: 'MANUAL',
-          idempotencyKey: crypto.randomUUID(),
-          status: 'SUCCEEDED',
-          confirmedAt: new Date(),
-        },
+    const input = { payerId, circleId, amountXof, idempotencyKey };
+    const existing = await this.payments.findByKey(idempotencyKey);
+    if (existing) return this.sameRequest(existing, input);
+    const payment = await this.payments
+      .transaction(async (tx) => {
+        const created = await tx.payment.create({
+          data: {
+            ...input,
+            note,
+            purpose: 'POT_CONTRIBUTION',
+            provider: 'MANUAL',
+            status: 'SUCCEEDED',
+            confirmedAt: new Date(),
+          },
+        });
+        await this.succeed(
+          tx,
+          created,
+          { feesXof: 0, feePaidBy: 'customer' },
+          adminId,
+        );
+        return created;
+      })
+      .catch(async (e: unknown) => {
+        // The same entry sent twice at once: the other one recorded it.
+        if (!isUniqueViolation(e)) throw e;
+        const raced = await this.payments.findByKey(idempotencyKey);
+        if (!raced) throw e;
+        return { ...this.sameRequest(raced, input), raced: true as const };
       });
-      await this.succeed(
-        tx,
-        created,
-        { feesXof: 0, feePaidBy: 'customer' },
-        adminId,
-      );
-      return created;
-    });
+    if ('raced' in payment) {
+      const { raced: _, ...row } = payment;
+      return row;
+    }
     await this.audit.record({
       actorId: adminId,
       action: 'payment.manual',
@@ -183,6 +196,9 @@ export class PaymentsService {
           throw new ConflictException('Payment already closed');
         if (await this.payments.usedByAnother(tx, transactionId, id))
           throw new ConflictException('Transaction already used');
+        // Money paid for another payment must not count here.
+        if (check.partnerId && check.partnerId !== id)
+          throw new ConflictException('Transaction belongs to another payment');
         if (check.status === 'UNKNOWN') {
           // Kept so the scheduler can ask again; still counts for nothing.
           const waiting = await this.payments.updateIn(tx, id, {

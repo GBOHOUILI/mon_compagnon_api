@@ -6,11 +6,19 @@ import { LedgerService } from '../ledger/ledger.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { CyclesRepository } from './cycles.repository.js';
 
+/** Same day next month, or its last day when shorter (31 Jan -> 28 Feb). */
 export function addMonth(date: Date): Date {
   const next = new Date(date);
+  next.setUTCDate(1);
   next.setUTCMonth(next.getUTCMonth() + 1);
+  const last = new Date(
+    Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  next.setUTCDate(Math.min(date.getUTCDate(), last));
   return next;
 }
+
+export type Settlement = 'PAID' | 'ALREADY_PAID' | 'SHORT';
 
 @Injectable()
 export class BillingService {
@@ -33,18 +41,36 @@ export class BillingService {
     });
   }
 
-  /** First cycle of a pending subscription, due now; paid at once if the pot can. */
-  async openFirstCycle(subscriptionId: string, amountDueXof: number) {
+  /**
+   * Under the pot lock, so money arriving meanwhile cannot pay an old price:
+   * `choose` picks the plan, then its first cycle is due now and paid at once
+   * if the pot can.
+   */
+  async startPlan(
+    circleId: string,
+    choose: (
+      tx: Prisma.TransactionClient,
+    ) => Promise<{ subscriptionId: string; amountDueXof: number }>,
+  ): Promise<void> {
     const now = this.now();
-    const cycle = await this.cycles.upsertWaiting(
-      subscriptionId,
-      amountDueXof,
-      now,
-    );
-    await this.settle(cycle.id, now);
+    const { cycleId, result } = await this.cycles.transaction(async (tx) => {
+      await this.ledger.lockPotIn(tx, circleId);
+      const { subscriptionId, amountDueXof } = await choose(tx);
+      const cycle = await this.cycles.upsertWaitingIn(
+        tx,
+        subscriptionId,
+        amountDueXof,
+        now,
+      );
+      return {
+        cycleId: cycle.id,
+        result: await this.settleIn(tx, cycle.id, now),
+      };
+    });
+    if (result === 'PAID') await this.settled(cycleId);
   }
 
-  async settle(cycleId: string, now: Date): Promise<'PAID' | 'SHORT'> {
+  async settle(cycleId: string, now: Date): Promise<Settlement> {
     const result = await this.cycles.transaction((tx) =>
       this.settleIn(tx, cycleId, now),
     );
@@ -54,18 +80,18 @@ export class BillingService {
 
   /**
    * Under the pot lock: pays the cycle from the pot if the balance covers it.
-   * A cycle already settled answers PAID without posting again.
+   * A cycle already settled answers ALREADY_PAID: nothing posted, nothing to audit.
    */
   async settleIn(
     tx: Prisma.TransactionClient,
     cycleId: string,
     now: Date,
-  ): Promise<'PAID' | 'SHORT'> {
+  ): Promise<Settlement> {
     const first = await this.cycles.findIn(tx, cycleId);
     if (!first) return 'SHORT';
     await this.ledger.lockPotIn(tx, first.subscription.circleId);
     const cycle = await this.cycles.findIn(tx, cycleId);
-    if (!cycle || cycle.status === 'PAID') return 'PAID';
+    if (!cycle || cycle.status === 'PAID') return 'ALREADY_PAID';
     if (cycle.status === 'DEFAULTED') return 'SHORT';
     const { circleId, status, currentPeriodEnd } = cycle.subscription;
     const balance = await this.ledger.potBalance(circleId, tx);

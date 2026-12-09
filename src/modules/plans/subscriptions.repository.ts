@@ -57,12 +57,17 @@ export class SubscriptionsRepository {
     });
   }
 
-  upsertPending(
+  findBySeniorIn(tx: Prisma.TransactionClient, seniorId: string) {
+    return tx.subscription.findUnique({ where: { seniorId } });
+  }
+
+  upsertPendingIn(
+    tx: Prisma.TransactionClient,
     seniorId: string,
     circleId: string,
     planId: string,
   ): Promise<SubscriptionWithPlan> {
-    return this.prisma.subscription.upsert({
+    return tx.subscription.upsert({
       where: { seniorId },
       create: { seniorId, circleId, planId },
       // A suspended plan starts again from PENDING, like a new one.

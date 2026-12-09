@@ -112,6 +112,7 @@ export class PotService {
     seniorId: string,
     amountXof: number,
     note: string,
+    idempotencyKey: string,
     adminId: string,
   ) {
     const circle = await this.billing.circleOfSenior(seniorId);
@@ -122,6 +123,7 @@ export class PotService {
       holderId,
       amountXof,
       note,
+      idempotencyKey,
       adminId,
     );
     return { paymentId: payment.id, amountXof: payment.amountXof };

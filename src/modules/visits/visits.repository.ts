@@ -180,6 +180,8 @@ export class VisitsRepository {
     creditExpiresAt: Date | null,
   ): Promise<Visit | null> {
     return this.prisma.$transaction(async (tx) => {
+      // The fee leaves the pot: same lock as every other pot movement.
+      await this.ledger.lockPotIn(tx, circleId);
       const { count } = await tx.visit.updateMany({
         where: { id, status: 'CONFIRMED' },
         data: { ...data, status: 'CANCELLED' },

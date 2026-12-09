@@ -86,12 +86,20 @@ describe('family pot (e2e)', () => {
     const ops = await adminAgent(app, ['OPS']);
     await ops.agent
       .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
-      .send({ amountXof: 22000, note: 'Espèces reçues à Cotonou' })
+      .send({
+        amountXof: 22000,
+        note: 'Espèces reçues à Cotonou',
+        idempotencyKey: randomUUID(),
+      })
       .expect(403);
     const finance = await adminAgent(app, ['FINANCE']);
     await finance.agent
       .post(`/api/v1/admin/seniors/${seniorId}/pot/manual`)
-      .send({ amountXof: 22000, note: 'Espèces reçues à Cotonou' })
+      .send({
+        amountXof: 22000,
+        note: 'Espèces reçues à Cotonou',
+        idempotencyKey: randomUUID(),
+      })
       .expect(201);
     const { body } = await holder.agent
       .get(`/api/v1/seniors/${seniorId}/pot`)

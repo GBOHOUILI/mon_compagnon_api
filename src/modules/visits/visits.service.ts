@@ -5,6 +5,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthUser } from '../../core/common/auth/current-user.decorator.js';
@@ -61,6 +62,8 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 
 @Injectable()
 export class VisitsService {
+  private readonly logger = new Logger('Visits');
+
   constructor(
     private readonly visits: VisitsRepository,
     private readonly access: CircleAccess,
@@ -84,11 +87,20 @@ export class VisitsService {
   /** No fee: the family did not choose it. Extra visits give their money back. */
   async cancelFuture(seniorId: string, reason: string): Promise<number> {
     const visits = await this.visits.futureIds(seniorId, this.now());
+    let cancelled = 0;
+    // One visit that fails must not leave the others booked.
     for (const { id } of visits)
-      await this.missionsRepo.cancel(id, ['PLANNED', 'CONFIRMED'], {
-        cancelReason: reason,
-      });
-    return visits.length;
+      try {
+        if (
+          await this.missionsRepo.cancel(id, ['PLANNED', 'CONFIRMED'], {
+            cancelReason: reason,
+          })
+        )
+          cancelled += 1;
+      } catch (e) {
+        this.logger.error(`cancel visit ${id}: ${(e as Error).message}`);
+      }
+    return cancelled;
   }
 
   async book(seniorId: string, userId: string, dto: BookVisitDto) {

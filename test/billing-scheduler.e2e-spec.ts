@@ -81,7 +81,9 @@ describe('billing scheduler (e2e)', () => {
   });
 
   it('reminds the members who still owe their share at J-7, J-3, J-1', async () => {
+    // 10:00 in Bénin: reminders only go out in the daytime.
     const now = new Date();
+    now.setUTCHours(9, 0, 0, 0);
     const end = new Date(now.getTime() + 10 * DAY);
     const { holder, member, seniorId } = await running(end);
     await scheduler.tick(now);
