@@ -9,7 +9,7 @@ import {
   createTestApp,
   resetDatabase,
   signUp,
-  smsCode,
+  loginCode,
 } from './app.js';
 import { bell, bookingSetup, visitInProgress } from './fixtures.js';
 
@@ -354,7 +354,7 @@ describe('payouts (e2e)', () => {
       .post('/api/v1/auth/register')
       .send({
         phone,
-        code: await smsCode(app, phone),
+        code: await loginCode(app, phone),
         firstName: 'Pharmacie',
         lastName: 'Akpakpa',
         role: 'AFFILIATE',

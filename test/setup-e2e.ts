@@ -20,6 +20,11 @@ Object.assign(process.env, {
   DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
   OTP_PEPPER: randomBytes(32).toString('hex'),
   SMS_PROVIDER: 'memory',
+  // As in production: WhatsApp first; SMS kept to test the fallback.
+  OTP_CHANNELS: 'whatsapp,sms',
+  WHATSAPP_PROVIDER: 'memory',
+  WHATSAPP_APP_SECRET: 'test-wa-secret',
+  WHATSAPP_VERIFY_TOKEN: 'test-wa-verify',
   MAIL_PROVIDER: 'memory',
   STORAGE_PROVIDER: 'local',
   STORAGE_DIR: mkdtempSync(join(tmpdir(), 'mc-e2e-storage-')),

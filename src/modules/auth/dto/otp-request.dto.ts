@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
+import { IsIn, IsOptional } from 'class-validator';
 import { IsPhone, NormalizePhone } from '../../../core/common/phone.js';
 
 export class OtpRequestDto {
@@ -6,4 +7,10 @@ export class OtpRequestDto {
   @NormalizePhone()
   @IsPhone()
   phone: string;
+
+  /** "Pas reçu ? Recevoir par SMS": skips the other channels. */
+  @ApiPropertyOptional({ enum: ['SMS', 'WHATSAPP'] })
+  @IsOptional()
+  @IsIn(['SMS', 'WHATSAPP'])
+  channel?: 'SMS' | 'WHATSAPP';
 }

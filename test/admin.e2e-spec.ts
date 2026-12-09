@@ -9,7 +9,7 @@ import {
   createAdmin,
   createTestApp,
   resetDatabase,
-  smsCode,
+  loginCode,
 } from './app.js';
 
 const newAdmin = {
@@ -147,7 +147,7 @@ describe('admin management (e2e)', () => {
       .post('/api/v1/auth/register')
       .send({
         phone,
-        code: await smsCode(app, phone),
+        code: await loginCode(app, phone),
         firstName: 'Koffi',
         lastName: 'A.',
         role: 'FAMILY',

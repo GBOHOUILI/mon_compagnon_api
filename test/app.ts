@@ -9,6 +9,10 @@ import type { AdminPermission, Role } from '../src/generated/prisma/client.js';
 import { AdminGrantsService } from '../src/modules/admin/admin-grants.service.js';
 import { totpCode } from '../src/modules/auth/mfa/totp.js';
 import {
+  type MemoryWhatsAppChannel,
+  WHATSAPP_CHANNEL,
+} from '../src/modules/auth/otp/whatsapp.channel.js';
+import {
   type MemorySmsSender,
   SMS_SENDER,
 } from '../src/modules/auth/otp/sms.sender.js';
@@ -17,7 +21,8 @@ export async function createTestApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
-  const app = moduleRef.createNestApplication();
+  // Raw bodies, as in main.ts: webhooks check signatures on the exact bytes.
+  const app = moduleRef.createNestApplication({ rawBody: true });
   configureApp(app);
   // A listening server lets a test build one request while awaiting another.
   await app.listen(0);
@@ -40,17 +45,20 @@ export async function resetDatabase(app: INestApplication) {
   await prisma.$executeRawUnsafe(`TRUNCATE ${list} CASCADE`);
 }
 
-/** Asks the API for an SMS code and reads it from the in-memory sender. */
-export async function smsCode(
+/** Asks the API for a login code and reads it from the in-memory channel used. */
+export async function loginCode(
   app: INestApplication,
   phone: string,
 ): Promise<string> {
-  await request(app.getHttpServer())
+  const { body } = await request(app.getHttpServer())
     .post('/api/v1/auth/otp/request')
     .send({ phone })
     .expect(202);
-  const code = app.get<MemorySmsSender>(SMS_SENDER).lastCodeFor(phone);
-  if (!code) throw new Error(`No SMS code sent to ${phone}`);
+  const code =
+    body.channel === 'WHATSAPP'
+      ? app.get<MemoryWhatsAppChannel>(WHATSAPP_CHANNEL).lastCodeFor(phone)
+      : app.get<MemorySmsSender>(SMS_SENDER).lastCodeFor(phone);
+  if (!code) throw new Error(`No login code sent to ${phone}`);
   return code;
 }
 
@@ -91,7 +99,7 @@ export async function signUp(
     .post('/api/v1/auth/register')
     .send({
       phone,
-      code: await smsCode(app, phone),
+      code: await loginCode(app, phone),
       firstName,
       lastName: 'Test',
       role,

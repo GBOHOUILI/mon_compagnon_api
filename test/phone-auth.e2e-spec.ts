@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
-import { createTestApp, resetDatabase, smsCode } from './app.js';
+import { createTestApp, resetDatabase, loginCode } from './app.js';
 
 const PHONE = '+2290197000000';
 const profile = { firstName: 'Koffi', lastName: 'A.', role: 'FAMILY' };
@@ -18,7 +18,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
   afterAll(() => app.close());
 
   it('request answers the same for known and unknown phones', async () => {
-    const code = await smsCode(app, PHONE);
+    const code = await loginCode(app, PHONE);
     await post('/auth/register', { ...profile, phone: PHONE, code }).expect(
       201,
     );
@@ -26,7 +26,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
     const unknown = await post('/auth/otp/request', {
       phone: '+2290197000777',
     }).expect(202);
-    expect(known.body).toEqual({ sent: true });
+    expect(known.body).toEqual({ sent: true, channel: 'WHATSAPP', sms: true });
     expect(unknown.body).toEqual(known.body);
   });
 
@@ -36,7 +36,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
 
   it('register → me with a phone code', async () => {
     const agent = request.agent(app.getHttpServer());
-    const code = await smsCode(app, PHONE);
+    const code = await loginCode(app, PHONE);
     const reg = await agent
       .post('/api/v1/auth/register')
       .send({ ...profile, phone: PHONE, code })
@@ -51,7 +51,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
   });
 
   it('register refuses a wrong code and creates no user', async () => {
-    const code = await smsCode(app, PHONE);
+    const code = await loginCode(app, PHONE);
     const wrong = code === '000000' ? '111111' : '000000';
     const res = await post('/auth/register', {
       ...profile,
@@ -66,7 +66,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
     await post('/auth/register', {
       ...profile,
       phone: PHONE,
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(201);
     await post('/auth/register', {
       ...profile,
@@ -76,7 +76,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
     await post('/auth/register', {
       ...profile,
       phone: PHONE,
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(409);
   });
 
@@ -84,10 +84,10 @@ describe('phone sign-up and sign-in (e2e)', () => {
     await post('/auth/register', {
       ...profile,
       phone: PHONE,
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(201);
     const agent = request.agent(app.getHttpServer());
-    const code = await smsCode(app, PHONE);
+    const code = await loginCode(app, PHONE);
     const res = await agent
       .post('/api/v1/auth/otp/login')
       .send({ phone: PHONE, code, remember: true })
@@ -98,7 +98,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
   });
 
   it('otp login for an unknown phone is 401, not 404', async () => {
-    const code = await smsCode(app, PHONE);
+    const code = await loginCode(app, PHONE);
     const res = await post('/auth/otp/login', { phone: PHONE, code }).expect(
       401,
     );
@@ -109,7 +109,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
     await post('/auth/register', {
       ...profile,
       phone: PHONE,
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(201);
     await app.get(PrismaService).user.update({
       where: { phone: PHONE },
@@ -117,7 +117,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
     });
     await post('/auth/otp/login', {
       phone: PHONE,
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(403);
   });
 
@@ -125,7 +125,7 @@ describe('phone sign-up and sign-in (e2e)', () => {
     await post('/auth/register', {
       ...profile,
       phone: '01 97 00 00 00',
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(201);
     await request(app.getHttpServer())
       .post('/api/v1/auth/otp/request')
@@ -133,12 +133,12 @@ describe('phone sign-up and sign-in (e2e)', () => {
       .expect(202);
     await post('/auth/otp/login', {
       phone: '+229 0197000000',
-      code: await smsCode(app, PHONE),
+      code: await loginCode(app, PHONE),
     }).expect(200);
   });
 
   it('cannot self-register as ADMIN or SUPER_ADMIN', async () => {
-    const code = await smsCode(app, PHONE);
+    const code = await loginCode(app, PHONE);
     for (const role of ['ADMIN', 'SUPER_ADMIN'])
       await post('/auth/register', {
         ...profile,

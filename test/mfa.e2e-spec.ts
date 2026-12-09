@@ -8,7 +8,7 @@ import {
   createAdmin,
   createTestApp,
   resetDatabase,
-  smsCode,
+  loginCode,
 } from './app.js';
 
 const NEXT_STEP = 30_000;
@@ -150,7 +150,7 @@ describe('admin MFA (e2e)', () => {
   });
 
   it('admins cannot sign in with an SMS code', async () => {
-    const code = await smsCode(app, '+2290190000004');
+    const code = await loginCode(app, '+2290190000004');
     await request(app.getHttpServer())
       .post('/api/v1/auth/otp/login')
       .send({ phone: '+2290190000004', code })

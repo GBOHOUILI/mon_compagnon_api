@@ -6,7 +6,7 @@ import { PrismaService } from '../src/core/prisma/prisma.service.js';
 import { LedgerService } from '../src/modules/ledger/ledger.service.js';
 import { PayoutsService } from '../src/modules/payouts/payouts.service.js';
 import { RewardsService } from '../src/modules/referrals/rewards.service.js';
-import { adminAgent, createTestApp, resetDatabase, smsCode } from './app.js';
+import { adminAgent, createTestApp, resetDatabase, loginCode } from './app.js';
 import { seedPlans } from './fixtures.js';
 
 const DAY = 86_400_000;
@@ -39,7 +39,7 @@ describe('referral rewards (e2e)', () => {
       .post('/api/v1/auth/register')
       .send({
         phone,
-        code: await smsCode(app, phone),
+        code: await loginCode(app, phone),
         firstName: `Ami${n}`,
         lastName: 'Test',
         role,

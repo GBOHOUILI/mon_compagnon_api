@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { normalizePhone } from '../src/core/common/phone.js';
 import { PrismaService } from '../src/core/prisma/prisma.service.js';
-import { createTestApp, resetDatabase, smsCode } from './app.js';
+import { createTestApp, resetDatabase, loginCode } from './app.js';
 
 const family = {
   email: 'nadege@example.com',
@@ -26,7 +26,7 @@ describe('auth (e2e)', () => {
   const withCode = async <T extends { phone?: string }>(body: T) => ({
     ...body,
     code: body.phone
-      ? await smsCode(app, normalizePhone(body.phone) ?? body.phone)
+      ? await loginCode(app, normalizePhone(body.phone) ?? body.phone)
       : '000000',
   });
   beforeAll(async () => {

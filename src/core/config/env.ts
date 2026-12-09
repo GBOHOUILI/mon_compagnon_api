@@ -67,18 +67,100 @@ export class Env {
   @MinLength(32)
   OTP_PEPPER: string;
 
-  /** No real SMS provider is wired yet: production refuses to start until one is. */
+  /**
+   * Login codes: channels tried in order. No real SMS provider is wired yet,
+   * so production sends by WhatsApp only.
+   */
+  @ValidateBy({
+    name: 'isOtpChannelList',
+    validator: {
+      validate: (v: unknown, args) => {
+        if (typeof v !== 'string') return false;
+        const list = v.split(',').map((c) => c.trim());
+        if (
+          !list.every((c) => c === 'whatsapp' || c === 'sms') ||
+          new Set(list).size !== list.length
+        )
+          return false;
+        return (
+          (args?.object as Env | undefined)?.NODE_ENV !== 'production' ||
+          (list.includes('whatsapp') && !list.includes('sms'))
+        );
+      },
+      defaultMessage: () =>
+        'must list whatsapp and/or sms once each, and whatsapp only in production',
+    },
+  })
+  OTP_CHANNELS = 'sms';
+
+  /** Only fake senders so far: unused, hence allowed, when SMS is off. */
   @ValidateBy({
     name: 'isUsableSmsProvider',
     validator: {
-      validate: (v: unknown, args) =>
-        ['console', 'memory'].includes(v as string) &&
-        (args?.object as Env | undefined)?.NODE_ENV !== 'production',
+      validate: (v: unknown, args) => {
+        const env = args?.object as Env | undefined;
+        return (
+          ['console', 'memory'].includes(v as string) &&
+          (env?.NODE_ENV !== 'production' ||
+            !otpChannels(env.OTP_CHANNELS).includes('sms'))
+        );
+      },
       defaultMessage: () =>
         'must be console or memory, and no fake provider is allowed in production',
     },
   })
-  SMS_PROVIDER: 'console' | 'memory';
+  SMS_PROVIDER: 'console' | 'memory' = 'console';
+
+  /** console and memory print or keep the codes, meta sends them. */
+  @ValidateBy({
+    name: 'isUsableWhatsAppProvider',
+    validator: {
+      validate: (v: unknown, args) =>
+        v === 'meta' ||
+        (['console', 'memory'].includes(v as string) &&
+          (args?.object as Env | undefined)?.NODE_ENV !== 'production'),
+      defaultMessage: () =>
+        'must be console, memory or meta, and meta in production',
+    },
+  })
+  WHATSAPP_PROVIDER: 'console' | 'memory' | 'meta' = 'console';
+
+  /** Cloud API sender number, from the Meta app's WhatsApp settings. */
+  @ValidateIf((e: Env) => e.WHATSAPP_PROVIDER === 'meta')
+  @IsString()
+  @MinLength(1)
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+
+  /** Permanent system-user token. */
+  @ValidateIf((e: Env) => e.WHATSAPP_PROVIDER === 'meta')
+  @IsString()
+  @MinLength(1)
+  WHATSAPP_ACCESS_TOKEN?: string;
+
+  /** Approved authentication template, with a copy-code button. */
+  @IsString()
+  @MinLength(1)
+  WHATSAPP_TEMPLATE = 'code_connexion';
+
+  @IsString()
+  @MinLength(2)
+  WHATSAPP_TEMPLATE_LANG = 'fr';
+
+  /** Signs the delivery webhook (X-Hub-Signature-256). */
+  @ValidateIf(
+    (e: Env) => e.WHATSAPP_PROVIDER === 'meta' || !!e.WHATSAPP_APP_SECRET,
+  )
+  @IsString()
+  @MinLength(1)
+  WHATSAPP_APP_SECRET?: string;
+
+  /** Chosen by us, typed in Meta's webhook settings. */
+  @ValidateIf(
+    (e: Env) => e.WHATSAPP_PROVIDER === 'meta' || !!e.WHATSAPP_VERIFY_TOKEN,
+  )
+  @IsString()
+  @MinLength(1)
+  WHATSAPP_VERIFY_TOKEN?: string;
 
   /** Local disk is one machine only: production (several pods) needs s3. */
   @ValidateBy({
@@ -229,6 +311,9 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
   return env;
 }
+
+export const otpChannels = (value: string | undefined) =>
+  (value ?? 'sms').split(',').map((c) => c.trim());
 
 /** Turns `\n` escapes from a one-line .env value back into a PEM. */
 export const pem = (value: string) => value.replace(/\\n/g, '\n');
