@@ -28,6 +28,24 @@ describe('validateEnv', () => {
     );
   });
 
+  it('can start in production with online payments switched off', () => {
+    const env = validateEnv({
+      ...valid,
+      NODE_ENV: 'production',
+      OTP_CHANNELS: 'email',
+      MAIL_PROVIDER: 'brevo',
+      MAIL_API_KEY: 'k',
+      MAIL_FROM: 'notifications@zerotoone.bj',
+      STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'b',
+      S3_REGION: 'r',
+      S3_ACCESS_KEY_ID: 'a',
+      S3_SECRET_ACCESS_KEY: 's',
+      PAYMENT_PROVIDER: 'none',
+    });
+    expect(env.PAYMENT_PROVIDER).toBe('none');
+  });
+
   it('converts numeric strings', () => {
     expect(validateEnv({ ...valid, PORT: '4100' }).PORT).toBe(4100);
   });

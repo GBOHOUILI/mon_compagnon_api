@@ -227,19 +227,23 @@ export class Env {
   @IsIn(['true', 'false'])
   S3_CREATE_BUCKET: 'true' | 'false' = 'false';
 
-  /** fake: dev and tests only; production needs a real provider. */
+  /**
+   * fake: dev and tests only. none: online payments switched off (demo
+   * before the live keys); the team can still record cash.
+   */
   @ValidateBy({
     name: 'isUsablePaymentProvider',
     validator: {
       validate: (v: unknown, args) =>
         v === 'kkiapay' ||
+        v === 'none' ||
         (v === 'fake' &&
           (args?.object as Env | undefined)?.NODE_ENV !== 'production'),
       defaultMessage: () =>
-        'must be fake or kkiapay, and the fake provider is not allowed in production',
+        'must be fake, kkiapay or none, and the fake provider is not allowed in production',
     },
   })
-  PAYMENT_PROVIDER: 'fake' | 'kkiapay' = 'fake';
+  PAYMENT_PROVIDER: 'fake' | 'kkiapay' | 'none' = 'fake';
 
   @ValidateIf((e: Env) => e.PAYMENT_PROVIDER === 'kkiapay')
   @IsString()

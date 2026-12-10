@@ -19,19 +19,22 @@ import { PAYMENT_PROVIDER } from './providers/payment.provider.js';
     {
       provide: PAYMENT_PROVIDER,
       inject: [ConfigService],
+      // null: online payments switched off.
       useFactory: (config: ConfigService<Env, true>) =>
-        config.get('PAYMENT_PROVIDER', { infer: true }) === 'kkiapay'
-          ? new KkiapayProvider({
-              publicKey:
-                config.get('KKIAPAY_PUBLIC_KEY', { infer: true }) ?? '',
-              privateKey:
-                config.get('KKIAPAY_PRIVATE_KEY', { infer: true }) ?? '',
-              secretKey:
-                config.get('KKIAPAY_SECRET_KEY', { infer: true }) ?? '',
-              sandbox:
-                config.get('KKIAPAY_SANDBOX', { infer: true }) === 'true',
-            })
-          : new FakeProvider(),
+        config.get('PAYMENT_PROVIDER', { infer: true }) === 'none'
+          ? null
+          : config.get('PAYMENT_PROVIDER', { infer: true }) === 'kkiapay'
+            ? new KkiapayProvider({
+                publicKey:
+                  config.get('KKIAPAY_PUBLIC_KEY', { infer: true }) ?? '',
+                privateKey:
+                  config.get('KKIAPAY_PRIVATE_KEY', { infer: true }) ?? '',
+                secretKey:
+                  config.get('KKIAPAY_SECRET_KEY', { infer: true }) ?? '',
+                sandbox:
+                  config.get('KKIAPAY_SANDBOX', { infer: true }) === 'true',
+              })
+            : new FakeProvider(),
     },
   ],
   exports: [PaymentsService],
