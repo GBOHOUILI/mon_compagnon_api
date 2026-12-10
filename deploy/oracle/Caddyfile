@@ -1,0 +1,17 @@
+# HTTPS certificate from Let's Encrypt, renewed by Caddy. One domain: /api
+# goes to the API, the rest to the site, so session cookies stay first-party.
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	handle /api/* {
+		# Uploads (documents, visit photos) are capped by the API at 5 MB.
+		request_body {
+			max_size 6MB
+		}
+		reverse_proxy api:4000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

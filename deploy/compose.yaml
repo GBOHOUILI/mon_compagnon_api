@@ -27,7 +27,7 @@ services:
     build: { context: .., target: runtime }
     environment:
       <<: *db
-      # "production" needs the WhatsApp sender, not written yet.
+      # A local trial: fake payments and console e-mail need development mode.
       NODE_ENV: development
       FRONT_ORIGIN: http://localhost:3080
       SMS_PROVIDER: console

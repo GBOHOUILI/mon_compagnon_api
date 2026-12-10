@@ -20,6 +20,14 @@ describe('validateEnv', () => {
     expect(env.REFRESH_TOKEN_TTL_DAYS).toBe(30);
   });
 
+  it('trusts no proxy unless told how many sit in front', () => {
+    expect(validateEnv(valid).TRUST_PROXY).toBe(0);
+    expect(validateEnv({ ...valid, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(() => validateEnv({ ...valid, TRUST_PROXY: '-1' })).toThrow(
+      /TRUST_PROXY/,
+    );
+  });
+
   it('converts numeric strings', () => {
     expect(validateEnv({ ...valid, PORT: '4100' }).PORT).toBe(4100);
   });

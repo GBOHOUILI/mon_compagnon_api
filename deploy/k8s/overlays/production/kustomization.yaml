@@ -7,10 +7,14 @@ configMapGenerator:
   - name: api-config
     literals:
       - NODE_ENV=production
-      - FRONT_ORIGIN=https://moncompagnon.bj
-      - COOKIE_DOMAIN=moncompagnon.bj
-      # Production refuses to start until the WhatsApp sender exists.
-      - SMS_PROVIDER=whatsapp
+      - FRONT_ORIGIN=https://moncompagnon.zerotoone.bj
+      # ingress-nginx is the one proxy in front.
+      - TRUST_PROXY=1
+      # Login codes by e-mail until Meta approves the WhatsApp template.
+      - OTP_CHANNELS=email
+      - MAIL_PROVIDER=brevo
+      - MAIL_FROM=notifications@zerotoone.bj
+      - TEAM_ALERT_EMAIL=contact@zerotoone.bj
       - STORAGE_PROVIDER=s3
       - S3_REGION=CHANGE_ME
       - S3_BUCKET=moncompagnon-prod
@@ -19,7 +23,8 @@ configMapGenerator:
 secretGenerator:
   # Not in git: DATABASE_URL (managed DB, sslmode=require), JWT keys,
   # DATA_ENCRYPTION_KEY, OTP_PEPPER, S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
-  # KKIAPAY_PUBLIC_KEY, KKIAPAY_PRIVATE_KEY, KKIAPAY_SECRET_KEY, KKIAPAY_WEBHOOK_SECRET (live keys).
+  # KKIAPAY_PUBLIC_KEY, KKIAPAY_PRIVATE_KEY, KKIAPAY_SECRET_KEY, KKIAPAY_WEBHOOK_SECRET (live keys),
+  # MAIL_API_KEY (Brevo).
   - name: api-secrets
     envs: [secrets.env]
 images:
@@ -33,5 +38,5 @@ images:
 patches:
   - target: { kind: Ingress, name: moncompagnon }
     patch: |-
-      - { op: replace, path: /spec/tls/0/hosts/0, value: moncompagnon.bj }
-      - { op: replace, path: /spec/rules/0/host, value: moncompagnon.bj }
+      - { op: replace, path: /spec/tls/0/hosts/0, value: moncompagnon.zerotoone.bj }
+      - { op: replace, path: /spec/rules/0/host, value: moncompagnon.zerotoone.bj }

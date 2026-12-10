@@ -8,10 +8,12 @@ resources:
 configMapGenerator:
   - name: api-config
     literals:
-      # "production" refuses the console SMS sender: staging stays in development mode.
+      # "production" refuses fake payments and console e-mail: staging stays in development mode.
       - NODE_ENV=development
-      - FRONT_ORIGIN=https://staging.moncompagnon.bj
-      - SMS_PROVIDER=console
+      - FRONT_ORIGIN=https://staging.moncompagnon.zerotoone.bj
+      - TRUST_PROXY=1
+      - OTP_CHANNELS=email
+      - MAIL_PROVIDER=console
       - STORAGE_PROVIDER=s3
       - S3_ENDPOINT=http://s3:8333
       - S3_REGION=us-east-1
@@ -33,8 +35,8 @@ replicas:
 patches:
   - target: { kind: Ingress, name: moncompagnon }
     patch: |-
-      - { op: replace, path: /spec/tls/0/hosts/0, value: staging.moncompagnon.bj }
-      - { op: replace, path: /spec/rules/0/host, value: staging.moncompagnon.bj }
+      - { op: replace, path: /spec/tls/0/hosts/0, value: staging.moncompagnon.zerotoone.bj }
+      - { op: replace, path: /spec/rules/0/host, value: staging.moncompagnon.zerotoone.bj }
       - op: replace
         path: /metadata/annotations/cert-manager.io~1cluster-issuer
         value: letsencrypt-staging

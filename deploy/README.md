@@ -1,12 +1,16 @@
 # Déploiement
 
-Deux images par commit sur `main` (GitHub Actions → GHCR) :
+Des images amd64 et arm64 par commit sur `main` (GitHub Actions → GHCR) :
 
 | Image | Rôle |
 | ----- | ---- |
 | `ghcr.io/gbohouili/mon-compagnon-api` | l'API (Node 24, utilisateur non root) |
 | `ghcr.io/gbohouili/mon-compagnon-api-migrate` | `prisma migrate deploy`, lancé avant chaque version |
 | `ghcr.io/gbohouili/mon-compagnon-web` | le site Next.js (sortie `standalone`) |
+
+**Pilote : une seule machine Oracle Cloud gratuite**, voir
+[`oracle/README.md`](oracle/README.md) (Caddy, base, stockage et sauvegardes
+sur la machine). Kubernetes ci-dessous reste prévu pour plus tard.
 
 Les fichiers (pièces des accompagnants) vont dans un stockage compatible S3,
 chiffrés avant envoi : `STORAGE_PROVIDER=s3`. Le disque local reste pour le dev.
@@ -46,6 +50,7 @@ kubectl apply -k .
 Si les images GHCR sont privées, créer le secret de pull
 (`kubectl create secret docker-registry ghcr …`) et l'ajouter aux pods.
 
-**Production bloquée volontairement** : avec `NODE_ENV=production`, l'API
-refuse de démarrer tant que l'envoi des codes par WhatsApp n'existe pas
-(`SMS_PROVIDER`). Le staging tourne en `development` pour cette raison.
+**Production** : il faut les clés KkiaPay live et la clé Brevo
+(`NODE_ENV=production` refuse les paiements fictifs et l'e-mail en console).
+Les codes de connexion partent par e-mail (`OTP_CHANNELS=email`) en attendant
+WhatsApp. Le staging reste en `development` pour garder les paiements fictifs.
