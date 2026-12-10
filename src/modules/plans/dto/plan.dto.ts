@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -26,9 +27,42 @@ export class CreatePlanDto {
   @ApiProperty() @IsBoolean() wellbeingHistory: boolean;
 }
 
-/** Only the flag: a plan's terms never change once created. */
-export class SetPlanActiveDto {
-  @ApiProperty() @IsBoolean() active: boolean;
+/**
+ * The flag changes anytime. The terms (all but the code) change only while
+ * no subscription has chosen the plan: a family keeps what it agreed to.
+ */
+export class UpdatePlanDto {
+  @ApiProperty({ required: false }) @IsOptional() @IsBoolean() active?: boolean;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  name?: string;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  priceXof?: number;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  visitsIncluded?: number;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(15)
+  visitMinutes?: number;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  companionFeeXof?: number;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  wellbeingHistory?: boolean;
 }
 
 export class ChoosePlanDto {

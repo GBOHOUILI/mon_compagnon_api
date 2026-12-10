@@ -23,8 +23,11 @@ export class PlansRepository {
     });
   }
 
-  listAll(): Promise<Plan[]> {
-    return this.prisma.plan.findMany({ orderBy: { priceXof: 'asc' } });
+  listAllWithUse() {
+    return this.prisma.plan.findMany({
+      orderBy: { priceXof: 'asc' },
+      include: { _count: { select: { subscriptions: true } } },
+    });
   }
 
   findActiveByCode(code: string): Promise<Plan | null> {
@@ -35,11 +38,18 @@ export class PlansRepository {
     return this.prisma.plan.create({ data });
   }
 
-  async setActive(id: string, active: boolean): Promise<Plan | null> {
-    const { count } = await this.prisma.plan.updateMany({
+  findWithUse(id: string) {
+    return this.prisma.plan.findUnique({
       where: { id },
-      data: { active },
+      include: { _count: { select: { subscriptions: true } } },
     });
-    return count ? this.prisma.plan.findUnique({ where: { id } }) : null;
+  }
+
+  update(id: string, data: Prisma.PlanUpdateInput): Promise<Plan> {
+    return this.prisma.plan.update({ where: { id }, data });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.prisma.plan.delete({ where: { id } });
   }
 }
