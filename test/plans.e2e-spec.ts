@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { adminAgent, createTestApp, resetDatabase, signUp } from './app.js';
-import { familyCircle, seedPlans } from './fixtures.js';
+import { activeSubscription, familyCircle, seedPlans } from './fixtures.js';
 
 describe('plans and subscriptions (e2e)', () => {
   let app: INestApplication;
@@ -52,18 +52,71 @@ describe('plans and subscriptions (e2e)', () => {
     });
   });
 
-  it('never edits the price of a plan', async () => {
+  it('edits or deletes a plan nobody has chosen, never one in use', async () => {
     const sa = await adminAgent(app, [], 'SUPER_ADMIN');
-    const { body: plans } = await sa.agent.get('/api/v1/plans').expect(200);
+    const { body: plans } = await sa.agent
+      .get('/api/v1/admin/plans')
+      .expect(200);
+    const standard = plans.find(
+      (p: { code: string }) => p.code === 'STANDARD_2026',
+    );
+    const premium = plans.find(
+      (p: { code: string }) => p.code === 'PREMIUM_2026',
+    );
+
+    const { body: edited } = await sa.agent
+      .patch(`/api/v1/admin/plans/${standard.id}`)
+      .send({ name: 'Standard bis', priceXof: 25000, visitMinutes: 90 })
+      .expect(200);
+    expect(edited).toMatchObject({
+      code: 'STANDARD_2026',
+      name: 'Standard bis',
+      priceXof: 25000,
+      visitMinutes: 90,
+    });
     await sa.agent
-      .patch(`/api/v1/admin/plans/${plans[0].id}`)
-      .send({ priceXof: 1 })
+      .patch(`/api/v1/admin/plans/${standard.id}`)
+      .send({ code: 'OTHER_2026' })
       .expect(400);
+
+    const { seniorId, circleId } = await familyCircle(app);
+    await activeSubscription(app, seniorId, circleId, 'PREMIUM_2026');
+    const { body: listed } = await sa.agent
+      .get('/api/v1/admin/plans')
+      .expect(200);
+    expect(
+      Object.fromEntries(
+        listed.map((p: { code: string; chosen: boolean }) => [
+          p.code,
+          p.chosen,
+        ]),
+      ),
+    ).toEqual({ STANDARD_2026: false, PREMIUM_2026: true });
+    const { body: refused } = await sa.agent
+      .patch(`/api/v1/admin/plans/${premium.id}`)
+      .send({ priceXof: 1 })
+      .expect(409);
+    expect(refused.message).toBe('Plan already chosen by a subscription');
+    await sa.agent.delete(`/api/v1/admin/plans/${premium.id}`).expect(409);
+    // Switching it off stays possible.
+    await sa.agent
+      .patch(`/api/v1/admin/plans/${premium.id}`)
+      .send({ active: false })
+      .expect(200);
+
+    await sa.agent.delete(`/api/v1/admin/plans/${standard.id}`).expect(204);
+    const { body: left } = await sa.agent
+      .get('/api/v1/admin/plans')
+      .expect(200);
+    expect(left.map((p: { code: string }) => p.code)).toEqual(['PREMIUM_2026']);
+    await sa.agent.delete(`/api/v1/admin/plans/${standard.id}`).expect(404);
+
     const ops = await adminAgent(app, ['OPS', 'FINANCE']);
     await ops.agent
       .post('/api/v1/admin/plans')
       .send({ code: 'X_2026' })
       .expect(403);
+    await ops.agent.delete(`/api/v1/admin/plans/${premium.id}`).expect(403);
   });
 
   it('holder picks a plan, the pot activates it, usage starts at zero', async () => {

@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -21,7 +23,7 @@ import { AdminPermission, Role } from '../../generated/prisma/client.js';
 import {
   ChoosePlanDto,
   CreatePlanDto,
-  SetPlanActiveDto,
+  UpdatePlanDto,
   SubscriptionsQuery,
 } from './dto/plan.dto.js';
 import { PlansService } from './plans.service.js';
@@ -70,11 +72,22 @@ export class PlansController {
 
   @Roles(Role.SUPER_ADMIN)
   @Patch('admin/plans/:id')
-  setActive(
+  update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SetPlanActiveDto,
+    @Body() dto: UpdatePlanDto,
+    @CurrentUser() actor: AuthUser,
   ) {
-    return this.plans.setActive(id, dto.active);
+    return this.plans.update(id, dto, actor.id);
+  }
+
+  @Roles(Role.SUPER_ADMIN)
+  @Delete('admin/plans/:id')
+  @HttpCode(204)
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthUser,
+  ) {
+    return this.plans.remove(id, actor.id);
   }
 
   @RequirePermission(AdminPermission.FINANCE)
