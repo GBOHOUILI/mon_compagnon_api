@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { type Payment, Prisma } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -42,7 +43,8 @@ export class PaymentsService {
     private readonly payments: PaymentsRepository,
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
-    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProviderClient,
+    @Inject(PAYMENT_PROVIDER)
+    private readonly providerOrOff: PaymentProviderClient | null,
   ) {}
 
   /** Billing settles cycles in the same transaction as the payment. */
@@ -55,18 +57,25 @@ export class PaymentsService {
     return rows.map(({ circle, ...p }) => ({ ...p, senior: circle.senior }));
   }
 
+  private get provider(): PaymentProviderClient {
+    if (!this.providerOrOff)
+      throw new ServiceUnavailableException('Online payments are off');
+    return this.providerOrOff;
+  }
+
   checkout() {
     return this.provider.checkout();
   }
 
   async open(input: OpenPayment): Promise<Payment> {
+    const provider = this.provider;
     const existing = await this.payments.findByKey(input.idempotencyKey);
     if (existing) return this.sameRequest(existing, input);
     try {
       return await this.payments.create({
         ...input,
         purpose: 'POT_CONTRIBUTION',
-        provider: this.provider.name,
+        provider: provider.name,
       });
     } catch (e) {
       if (!isUniqueViolation(e)) throw e;
