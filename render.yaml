@@ -1,0 +1,59 @@
+# Demo API on Render (free plan), built from the Dockerfile: see deploy/render/README.md.
+# The site runs on Netlify, the database and files on Supabase.
+services:
+  - type: web
+    name: moncompagnon-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '4000'
+      # Netlify, then Render's own proxy, sit in front.
+      - key: TRUST_PROXY
+        value: '2'
+      - key: FRONT_ORIGIN
+        value: https://moncompagnon.zerotoone.bj
+      # Demo: no online payments until the KkiaPay live keys.
+      - key: PAYMENT_PROVIDER
+        value: none
+      - key: OTP_CHANNELS
+        value: email
+      - key: MAIL_PROVIDER
+        value: brevo
+      - key: MAIL_FROM
+        value: notifications@zerotoone.bj
+      - key: TEAM_ALERT_EMAIL
+        value: contact@zerotoone.bj
+      - key: STORAGE_PROVIDER
+        value: s3
+      - key: S3_BUCKET
+        value: moncompagnon
+      - key: S3_FORCE_PATH_STYLE
+        value: 'true'
+      # Typed in Render's dashboard, never in git.
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_PRIVATE_KEY
+        sync: false
+      - key: JWT_PUBLIC_KEY
+        sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+      - key: OTP_PEPPER
+        sync: false
+      - key: MAIL_API_KEY
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
