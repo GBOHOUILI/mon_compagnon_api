@@ -1,5 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
@@ -10,6 +11,11 @@ import type { Env } from './config/env.js';
 export function configureApp(app: INestApplication) {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   app.setGlobalPrefix('api/v1');
+  // req.ip (rate limits, audit) is the visitor, not the proxy.
+  (app as NestExpressApplication).set(
+    'trust proxy',
+    config.get('TRUST_PROXY', { infer: true }),
+  );
   // The API only serves JSON (and the Swagger page): a CSP would only break Swagger UI.
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(cookieParser());

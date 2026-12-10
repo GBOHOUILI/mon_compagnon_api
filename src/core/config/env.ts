@@ -25,6 +25,16 @@ export class Env {
   @IsString()
   DATABASE_URL: string;
 
+  /**
+   * Reverse proxies in front of the API (Caddy, ingress): their number of
+   * hops is trusted in X-Forwarded-For. 0: the header is ignored, since any
+   * client could forge it.
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  TRUST_PROXY = 0;
+
   /** Origin allowed by CORS (the Next.js front). */
   @IsUrl({ require_tld: false })
   FRONT_ORIGIN: string;
